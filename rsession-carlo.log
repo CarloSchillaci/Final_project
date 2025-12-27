@@ -1,0 +1,1 @@
+2025-12-27T17:55:15.042417Z [rsession-carlo] ERROR Unexpected exception: call to empty boost::function; LOGGED FROM: void rstudio::r::session::RCleanUp(SA_TYPE, int, int) src/cpp/r/session/RStdCallbacks.cpp:771
