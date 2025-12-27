@@ -1,5 +1,72 @@
 ---
-title: "ExamProject"
-output: html_document
+title: "Exam Project"
 ---
 
+# 0. how i setted up git
+
+```{python}
+#install.packages(c("usethis", "gitcreds"))
+#library(usethis)
+
+## generates token in browser (copy it)
+#create_github_token()
+
+## asks for token (paste it)
+#gitcreds::gitcreds_set()
+
+## initializes Git locally
+#use_git()
+
+## creates repo on GitHub and pushes
+#use_github()
+```
+
+# 1. Project Setup and Libraries
+
+```{r setup, message=FALSE, warning=FALSE}
+
+if (!require("BiocManager", quietly = TRUE))
+    install.packages("BiocManager")
+
+
+BiocManager::install("recount3", force = TRUE) 
+BiocManager::install(c("scRNAseq", "SingleCellExperiment", "Seurat", "edgeR"))
+
+```
+
+```{r}
+library(recount3)
+library(edgeR)
+library(scRNAseq)
+library(SingleCellExperiment)
+library(Seurat)
+library(ggplot2)
+```
+
+# 2. Bulk RNA-seq: Explore and Select Data
+
+We will use recount3 to download data
+
+```{r}
+projects <- available_projects()
+```
+
+```{r}
+#For normal healthy tissues 
+gtex_projects <- subset(projects, file_source == "gtex")
+
+# filter by TCGA (The Cancer Genome Atlas) instead of GTEx for cancer tissues
+tcga_projects <- subset(projects, file_source == "tcga")
+```
+
+```{r}
+# select specific project
+#proj_info <- subset(gtex_projects, 
+#                    project == "PANCREAS" & project_type == "data_sources")
+```
+
+```{r}
+# "connects" to the recount3 database and downloads the specific dataset selected in proj_info
+#rse_gene <- create_rse(proj_info)
+
+```
