@@ -29,12 +29,23 @@ if (!require("BiocManager", quietly = TRUE))
     install.packages("BiocManager")
 
 
-BiocManager::install("recount3", force = TRUE) 
-BiocManager::install(c("scRNAseq", "SingleCellExperiment", "Seurat", "edgeR"))
+#BiocManager::install("recount3", force = TRUE) 
+#BiocManager::install(c("scRNAseq", "SingleCellExperiment", "Seurat", "edgeR"))
+
+# Define the list of packages you need
+required_packages <- c("recount3", "scRNAseq", "SingleCellExperiment", "Seurat", "edgeR")
+
+# Install only the missing ones
+for (pkg in required_packages) {
+    if (!require(pkg, character.only = TRUE, quietly = TRUE)) {
+        BiocManager::install(pkg, ask = FALSE)
+    }
+}
 
 ```
 
-```{r}
+```{r, message=FALSE, warning=FALSE}
+# Load libraries
 library(recount3)
 library(edgeR)
 library(scRNAseq)
@@ -48,25 +59,102 @@ library(ggplot2)
 We will use recount3 to download data
 
 ```{r}
+
 projects <- available_projects()
 ```
 
 ```{r}
 #For normal healthy tissues 
-gtex_projects <- subset(projects, file_source == "gtex")
+#gtex_projects <- subset(projects, file_source == "gtex")
 
-# filter by TCGA (The Cancer Genome Atlas) instead of GTEx for cancer tissues
+# filter by TCGA (The Cancer Genome Atlas)  
 tcga_projects <- subset(projects, file_source == "tcga")
 ```
 
 ```{r}
 # select specific project
-#proj_info <- subset(gtex_projects, 
-#                    project == "PANCREAS" & project_type == "data_sources")
+brca_info <- subset(tcga_projects, 
+                    project == "BRCA" & project_type == "data_sources")
 ```
 
 ```{r}
-# "connects" to the recount3 database and downloads the specific dataset selected in proj_info
-#rse_gene <- create_rse(proj_info)
+# connects to the recount3 database and downloads the specific dataset selected in proj_info
+rse_gene_brca <- create_rse(brca_info)
+
+```
+
+# 2.1. Metadata Exploration and Visualization
+
+```{r}
+# Samples metadata
+metadata_brca <- colData(rse_gene_brca)
+all_cols <- colnames(metadata_brca)
+diagnosis_cols <- grep("^tcga\\.gdc_cases\\.diagnoses", all_cols, value = TRUE)
+print(diagnosis_cols)
+
+print("-----")
+
+demo_cols <- grep("^tcga\\.gdc_cases\\.demographic", all_cols, value = TRUE)
+print(demo_cols)
+```
+
+```{r}
+#table(metadata_brca$tcga.cgc_sample_sample_type)
+sample_types <- table(metadata_brca$tcga.cgc_sample_sample_type)
+bp <- barplot(sample_types, 
+              main = "Sample Type Distribution (BRCA)", 
+              col = c("gold", "darkred", "darkgreen"),
+              ylim = c(0, max(sample_types) * 1.2),
+              ylab = "Number of Samples")
+
+text(x = bp, y = sample_types, label = sample_types, pos = 3, cex = 1, col = "black")
+```
+
+```{r}
+## Tumor Stages
+#table(metadata_brca$tcga.gdc_cases.diagnoses.tumor_stage)
+barplot(table(metadata_brca$tcga.gdc_cases.diagnoses.tumor_stage), 
+        las = 2, 
+        col = "skyblue", 
+        main = "Distribution of Tumor Stages",
+        ylab = "Number of Samples")
+
+## Morphological Codes
+#table(metadata_brca$tcga.gdc_cases.diagnoses.morphology)
+
+morph_table <- table(metadata_brca$tcga.gdc_cases.diagnoses.morphology)
+barplot(sort(morph_table, decreasing = TRUE), 
+        las = 2, 
+        col = "salmon", 
+        main = "Morphological Code Distribution",
+        ylab = "Number of Samples")
+
+## Vital Status
+#table(metadata_brca$tcga.gdc_cases.diagnoses.vital_status)
+# 1. Get the frequency table
+vital_table <- table(metadata_brca$tcga.gdc_cases.diagnoses.vital_status)
+percent <- round(100 * vital_table / sum(vital_table), 1)
+labels <- paste(names(vital_table), "\n", vital_table, " (", percent, "%)", sep="")
+
+pie(vital_table, 
+    labels = labels, 
+    col = c("#66c2a5", "#fc8d62", "#8da0cb"), 
+    main = "Patient Vital Status: Counts and Percentages")
+
+## See age at diagnosis
+#table(metadata_brca$tcga.gdc_cases.diagnoses.age_at_diagnosis)
+
+age_in_years <- metadata_brca$tcga.gdc_cases.diagnoses.age_at_diagnosis / 365.25
+
+hist(age_in_years, 
+     main="Distribution of Age at Diagnosis (BRCA)", 
+     xlab="Years", 
+     col="lightblue", 
+     breaks=20)
+```
+
+# 3 DEGs Analysis
+
+```{r}
 
 ```
