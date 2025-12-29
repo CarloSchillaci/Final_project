@@ -153,7 +153,115 @@ hist(age_in_years,
      breaks=20)
 ```
 
+Of these metadata, we will use only the sample type for differential expression analysis (as it is one that should yield more DEGs).
+
 # 3 DEGs Analysis
+
+```{r}
+# filter and compare
+
+# subset the RSE object to keep only Tumor and Normal samples
+# "Metastatic" is useless, we will remove that
+keep_samples <- metadata_brca$tcga.cgc_sample_sample_type %in% c("Primary Tumor", "Solid Tissue Normal")
+rse_filtered <- rse_gene_brca[, keep_samples]
+
+# update metadata for the filtered object
+metadata_filtered <- colData(rse_filtered)
+
+# setting "Solid Tissue Normal" as the reference (denominator)
+group_factor <- factor(metadata_filtered$tcga.cgc_sample_sample_type)
+group_factor <- relevel(group_factor, ref = "Solid Tissue Normal")
+
+# 4. transform_counts to extract the raw counts needed for EdgeR
+counts_matrix <- transform_counts(rse_filtered)
+dge <- DGEList(counts = counts_matrix, group = group_factor)
+
+```
+
+```{r}
+# keeps genes that are expressed in at least (smallest group size) samples
+keep <- filterByExpr(dge)
+dge <- dge[keep, , keep.lib.sizes=FALSE]
+
+# Check how many genes were left vs removed
+table(keep)
+```
+
+```{r}
+dge <- calcNormFactors(dge)
+```
+
+```{r}
+# OPTIONAAAAAL KINDA
+# run this just one time, it takes 10 minutes or something like that
+colors <- c("blue", "red")[as.numeric(group_factor)]
+plotMDS(dge, col=colors, pch=19, main="MDS Plot: Tumor vs Normal")
+legend("topleft", legend=levels(group_factor), fill=c("blue", "red"))
+```
+
+Blue (Normal): Tightly clustered, meaning healthy tissue is consistent.
+
+Red (Tumor): Distinct from normal, but more spread out (heterogeneous), which is exactly what we expect in cancer (different patients have different mutations).
+
+Since the plot confirms your groups are biologically distinct, we can confidently proceed with the statistical testing.
+
+```{r}
+## Design Matrix 
+# the intercept is the regular tissue, the coefficient is the tumor
+design <- model.matrix(~ group_factor)
+colnames(design) <- levels(group_factor)
+
+## Estimate Dispersion
+# calculates how much gene expression varies between biological replicates.
+dge <- estimateDisp(dge, design)
+```
+
+```{r}
+fit <- glmFit(dge, design)
+
+# coef=2 corresponds to "Primary Tumor" (checking difference vs Intercept/Normal)
+lrt <- glmLRT(fit, coef = 2)
+
+# Extract Results
+# n=Inf ensures we get ALL genes, sorted by significance
+results_edger <- topTags(lrt, n = Inf)$table
+```
+
+```{r}
+# Peek at the top results
+head(results_edger)
+```
+
+```{r}
+# Define significance columns for plotting
+results_edger$diffexpressed <- "Not Significant"
+# Up-regulated: FDR < 0.05 AND LogFC > 1 (2-fold increase)
+results_edger$diffexpressed[results_edger$logFC > 1 & results_edger$FDR < 0.05] <- "Up-regulated"
+# Down-regulated: FDR < 0.05 AND LogFC < -1 (2-fold decrease)
+results_edger$diffexpressed[results_edger$logFC < -1 & results_edger$FDR < 0.05] <- "Down-regulated"
+
+# Volcano Plot
+ggplot(results_edger, aes(x = logFC, y = -log10(FDR), color = diffexpressed)) +
+  geom_point(alpha = 0.6, size = 1) +
+  scale_color_manual(values = c("Down-regulated" = "blue", 
+                                "Not Significant" = "grey", 
+                                "Up-regulated" = "red")) +
+  theme_minimal() +
+  labs(title = "Volcano Plot: Primary Tumor vs Normal",
+       x = "Log2 Fold Change",
+       y = "-Log10 FDR") +
+  geom_vline(xintercept = c(-1, 1), linetype = "dashed") +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed")
+```
+
+```{r}
+top_genes <- rownames(head(results_edger[results_edger$diffexpressed == "Up-regulated", ], 50))
+
+print("Top 50 Up-regulated Genes:")
+print(top_genes)
+```
+
+4.  Single-Cell Analysis.
 
 ```{r}
 
