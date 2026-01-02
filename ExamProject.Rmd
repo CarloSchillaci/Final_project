@@ -261,8 +261,18 @@ print("Top 50 Up-regulated Genes:")
 print(top_genes)
 ```
 
-4.  Single-Cell Analysis.
+# 4. Single-Cell Analysis: Explore and Select Data
 
 ```{r}
+name_t = "he-organs-2020"
+version_t = "2023-12-21"
+path_t = "mammary gland" 
 
+all_datasets <- listDatasets()
+he_organs <- subset(all_datasets, name_t)
+```
+
+```{r}
+breast_sc <- fetchDataset(name_t, version_t, path_t)
+breast_sc
 ```

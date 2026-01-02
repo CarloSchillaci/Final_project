@@ -17,7 +17,6 @@ knitr::opts_chunk$set(
 )
 ```
 
-
 # Download sc-RNAseq data
 
 First, we install the necessary packages. Simple data to start working
@@ -28,7 +27,7 @@ with single cells are available in the "scRNAseq" and
 # Bioconductor packages
 if (!require("BiocManager", quietly = TRUE))
     install.packages("BiocManager")
-BiocManager::install(version = "3.22")
+BiocManager::install(version = "3.20")
 
 
 BiocManager::install(c("scRNAseq", "SingleCellExperiment", "Seurat", "SeuratData"), ask = FALSE)
