@@ -72,7 +72,7 @@ tcga_projects <- subset(projects, file_source == "tcga")
 ```
 
 ```{r}
-# select specific project
+# pecific project
 brca_info <- subset(tcga_projects, 
                     project == "BRCA" & project_type == "data_sources")
 ```
@@ -86,7 +86,7 @@ rse_gene_brca <- create_rse(brca_info)
 # 2.1. Metadata Exploration and Visualization
 
 ```{r}
-# Samples metadata
+# samples metadata
 metadata_brca <- colData(rse_gene_brca)
 all_cols <- colnames(metadata_brca)
 diagnosis_cols <- grep("^tcga\\.gdc_cases\\.diagnoses", all_cols, value = TRUE)
@@ -131,7 +131,7 @@ barplot(sort(morph_table, decreasing = TRUE),
 
 ## Vital Status
 #table(metadata_brca$tcga.gdc_cases.diagnoses.vital_status)
-# 1. Get the frequency table
+
 vital_table <- table(metadata_brca$tcga.gdc_cases.diagnoses.vital_status)
 percent <- round(100 * vital_table / sum(vital_table), 1)
 labels <- paste(names(vital_table), "\n", vital_table, " (", percent, "%)", sep="")
@@ -141,7 +141,7 @@ pie(vital_table,
     col = c("#66c2a5", "#fc8d62", "#8da0cb"), 
     main = "Patient Vital Status: Counts and Percentages")
 
-## See age at diagnosis
+## Age at diagnosis
 #table(metadata_brca$tcga.gdc_cases.diagnoses.age_at_diagnosis)
 
 age_in_years <- metadata_brca$tcga.gdc_cases.diagnoses.age_at_diagnosis / 365.25
@@ -160,7 +160,7 @@ Of these metadata, we will use only the sample type for differential expression 
 ```{r}
 # filter and compare
 
-# subset the RSE object to keep only Tumor and Normal samples
+# subset the RSE object to keep only Tumor and Normal samples (for now)
 # "Metastatic" is useless, we will remove that
 keep_samples <- metadata_brca$tcga.cgc_sample_sample_type %in% c("Primary Tumor", "Solid Tissue Normal")
 rse_filtered <- rse_gene_brca[, keep_samples]
@@ -183,7 +183,7 @@ dge <- DGEList(counts = counts_matrix, group = group_factor)
 keep <- filterByExpr(dge)
 dge <- dge[keep, , keep.lib.sizes=FALSE]
 
-# Check how many genes were left vs removed
+
 table(keep)
 ```
 
@@ -194,9 +194,10 @@ dge <- calcNormFactors(dge)
 ```{r}
 # OPTIONAAAAAL KINDA
 # run this just one time, it takes 10 minutes or something like that
-colors <- c("blue", "red")[as.numeric(group_factor)]
-plotMDS(dge, col=colors, pch=19, main="MDS Plot: Tumor vs Normal")
-legend("topleft", legend=levels(group_factor), fill=c("blue", "red"))
+
+#colors <- c("blue", "red")[as.numeric(group_factor)]
+#plotMDS(dge, col=colors, pch=19, main="MDS Plot: Tumor vs Normal")
+#legend("topleft", legend=levels(group_factor), fill=c("blue", "red"))
 ```
 
 Blue (Normal): Tightly clustered, meaning healthy tissue is consistent.
@@ -261,18 +262,34 @@ print("Top 50 Up-regulated Genes:")
 print(top_genes)
 ```
 
-# 4. Single-Cell Analysis: Explore and Select Data
+# 4. Protein-Protein Interaction (PPI) Network Analysis.
 
 ```{r}
-name_t = "he-organs-2020"
-version_t = "2023-12-21"
-path_t = "mammary gland" 
+# idk
+```
 
-all_datasets <- listDatasets()
-he_organs <- subset(all_datasets, name_t)
+# 5. Single-Cell Analysis: Explore and Select Data
+
+```{r}
+unlink("~/Library/Caches/gypsum", recursive = TRUE)
 ```
 
 ```{r}
-breast_sc <- fetchDataset(name_t, version_t, path_t)
+
+search_breast <- searchDatasets("breast")
+search_mammary <- searchDatasets("mammary")
+
+all_breast_data <-unique(rbind(search_breast, search_mammary))
+
+print(all_breast_data[, c("name", "version", "title")])
+
+```
+
+```{r}
+
+name_t = "bach-mammary-2017" 
+version_t = "2023-12-14" 
+
+breast_sc <- fetchDataset(name_t, version_t) 
 breast_sc
 ```
