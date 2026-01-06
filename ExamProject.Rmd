@@ -271,7 +271,7 @@ We selected the genes with the highest **Log2 Fold Change** and significant **FD
 By investigating the functions of these Ensembl IDs, we identified three main biological themes:
 
 | Biological Macro-cathegory | Description | Gene Count | Symbols |
-|----|----|----|----|
+|------------------|------------------|------------------|------------------|
 | ***Proliferation & Cell Cycle*** | *Genes driving the "engine" of the tumor through DNA replication, mitotic spindle assembly, chromosome segregation, and cell division.* | **38** | NEK2, KIF4A, SPC25, PKMYT1, IQGAP3, NUSAP1, UBE2T, TPX2, HJURP, CDC25C, NUF2, DTL, CDK1, KIF4B, CCNB1, UBE2C, CKAP2L, KIF20A, TROAP, CENPF, POC1A, ZWINT, HMMR, BUB1, CKS2, CEP55, PLK1, CDKN3, KIFC1, TEDC2, PBK, BUB1B, PTTG1, PRR19, PAQR4, NACC1, PAFAH1B3, TRIM59, ... |
 | ***Invasive Potential & ECM*** | *Factors responsible for the "invasion machinery" that degrades protein barriers and remodels the breast tissue structure.* | **5** | MMP11, COL10A1, INHBA, COL11A1, PLPP4 |
 | ***Stability, Identity & Signaling*** | *Regulators involved in maintaining tumor survival, changing cell identity, and managing stress or epigenetic modifications.* | **7** | LINC01614, PCLAF, ASF1B, UHRF1, HSD17B6, MACROH2A1, ENSG00000267512 (NA) |
@@ -317,7 +317,18 @@ print("File 'top_genes_brca.csv' created!")
 ```
 
 ```{python}
+import pandas as pd
+import os
 
+
+csv_path = "top_genes_brca.csv"
+
+if os.path.exists(csv_path):
+    print("File found! Loading top genes CSV...")
+    top_genes_df = pd.read_csv(csv_path)
+else:
+    # Se il file non esiste, esegui il codice per generarlo
+    print("File not found. Use local file...")
 ```
 
 # 5. Single-Cell Analysis: Explore and Select Data
@@ -604,28 +615,83 @@ dim(hvgs[['RNA']]$scale.data)
 We perform PCA to reduce the dimensionality of the dataset, capturing the primary axes of biological variation while filtering out technical noise.
 
 ```{r}
-# run and save results of the PCA
-hvgs <- RunPCA(hvgs, features = VariableFeature(object = hvgs))
+
+# run PCA
+hvgs <- RunPCA(hvgs, features = VariableFeatures(object = hvgs))
+# saveRDS(hvgs, file = pca_obj_path)
+
+# if (file.exists(pca_obj_path)) {
+#   print("PCA-processed file found! Loading object...")
+#  hvgs <- readRDS(pca_obj_path)
+# } else {
+#   # run and save results of the PCA
+#   print("No PCA file found. Running PCA (this might take a moment)...")
+  
+#   hvgs <- RunPCA(hvgs, features = VariableFeatures(object = hvgs))
+  
+#   saveRDS(hvgs, file = pca_obj_path)
+#   print("PCA complete and object saved.")
+#}
 
 # visualize
-print(hvgs[["pca"]], dims = 1:10, nfeatures = 10)
-DimHeatmap(hvgs, dims  =1, cells = 500, balanced = TRUE)
+print(hvgs_symbol[["pca"]], dims = 1:10, nfeatures = 5)
+DimHeatmap(hvgs, dims  =1, cells = 100, balanced = TRUE)
+DimHeatmap(hvgs, dims  =2, cells = 100, balanced = TRUE)
+DimHeatmap(hvgs, dims  =15, cells = 100, balanced = TRUE)
+DimHeatmap(hvgs, dims  =16, cells = 100, balanced = TRUE)
 
 ```
+
+The **DimHeatmap** provides a primary tool for visualizing the 'sources of heterogeneity' in our mammary dataset. It shows the expression of the top genes most strongly associated with each Principal Component (PC) across the cells with the highest and lowest scores for that component. A **clear partitioning** between yellow (high expressed) and purple (low expressed) cells indicates that these components are capturing **true biological lineages,** as we move to higher PCs, the heatmaps usually becomes more scattered, it confirms the elbow observed in the Elbow Plot.
 
 ```{r}
 ElbowPlot(hvgs)
+
 ```
+
+The **Elbow Plot** visualizes the percentage of variance explained by each principal component. We chose the first **9 PCs** for downstream analysis as they capture the majority of the dataset's signal, where the curve starts to level off (the 'elbow').
 
 ### Cell-to-cell relationship network
 
-```{r}
-hvgs <- FindMeighbors(hvgs, dims = 1:15)
+Before group cells into clusters, we need to understand how they relate to one another in the multi-dimensional space defined by our selected Principal Components.
 
-hvgs <- FindClusters(hvgs, resolution = c(0.01,0.1,0.3, 0.5, 0.7, 1))
-hvgs@meta.data
+We use the **K-Nearest Neighbors** to identify the closest neighbors for each cell and build a social network where cells are connected if they have similar gene expression profiles. To define the structure of our dataset, we construct a **Shared Nearest Neighbor (SNN) graph**. This graph-based approach is essential for the subsequent clustering step, as it captures the underlying topology of the mammary tissue, allowing us to identify groups of cells with shared biological identities.
+
+```{r}
+selection <- 9
+hvgs_neighbors <- FindNeighbors(hvgs, dims = 1:selection)
+
+hvgs_neighbors <- FindClusters(hvgs_neighbors, resolution = c(0.01,0.1,0.3, 0.5, 0.7, 1))
+hvgs_neighbors@meta.data
 ```
 
 ```{r}
-DimPlot(hvgs, group.by = "RNA_snn_res.0.1", label=TRUE)
+DimPlot(hvgs_neighbors, group.by = "RNA_snn_res.0.01", label=TRUE)
+DimPlot(hvgs_neighbors, group.by = "RNA_snn_res.0.1", label=TRUE)
+DimPlot(hvgs_neighbors, group.by = "RNA_snn_res.0.3", label=TRUE)
+DimPlot(hvgs_neighbors, group.by = "RNA_snn_res.0.5", label=TRUE)
+DimPlot(hvgs_neighbors, group.by = "RNA_snn_res.0.7", label=TRUE)
+DimPlot(hvgs_neighbors, group.by = "RNA_snn_res.1", label=TRUE)
+
+
 ```
+
+We selected a **resolution of 0.1** as it provides the most stable and biologically meaningful clustering for our dataset. At this granularity, we identified **9 distinct clusters**. While higher resolutions (e.g., 0.3 and above) increased the number of groups, they appeared to over-partition the data, creating sub-clusters that did not align with clear biological differences in the primary Principal Components. The 0.1 resolution successfully captures the main heterogeneity of the mammary tissue while maintaining high statistical robustness for downstream marker identification.
+
+```{r}
+# assign the cells to any cluster
+Idents(hvgs_neighbors) <- "RNA_snn_res.0.1"
+```
+
+### Non-linear Dimensionality Reduction: UMAP
+
+To visualize the high-dimensional relationships between cells, we applied **UMAP (Uniform Manifold Approximation and Projection)**. Unlike PCA, which is linear, UMAP is a non-linear technique that excels at preserving the local structure of the data, making it easier to see distinct clusters. With the previous PCA we identified the axes of variation, while with the UMAP we see how these axes translates into distinct groups.
+
+```{r}
+hvgs_umap <- RunUMAP(hvgs_neighbors, dims = 1:selection)
+DimPlot(hvgs_umap, reduction = "umap", group.by = "RNA_snn_res.0.1", label = TRUE) +
+  labs(title = "UMAP of Mammary Cells (Resolution 0.1)",
+       subtitle = "9 Clusters identified")
+```
+
+The UMAP projection shows 9 well-distinct 'islands', indicating that the combination of Quality Control, normalization, and the selected resolution (0.1) successfully isolated the biological signal from technical noise. The clear separation between clusters suggests that each group represents a unique cellular identity or functional state within the mammary tissue.
