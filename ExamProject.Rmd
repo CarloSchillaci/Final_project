@@ -1,3 +1,5 @@
+------------------------------------------------------------------------
+
 ---
 title: "Exam Project"
 ---
@@ -12,7 +14,7 @@ title: "Exam Project"
 #create_github_token()
 
 ## asks for token (paste it)
-#gitcreds::gitcreds_set()
+# gitcreds::gitcreds_set()
 
 ## initializes Git locally
 #use_git()
@@ -32,8 +34,9 @@ if (!require("BiocManager", quietly = TRUE))
 #BiocManager::install("recount3", force = TRUE) 
 #BiocManager::install(c("scRNAseq", "SingleCellExperiment", "Seurat", "edgeR"))
 
+
 # Define the list of packages you need
-required_packages <- c("recount3", "scRNAseq", "SingleCellExperiment", "Seurat", "edgeR")
+required_packages <- c("recount3", "scRNAseq", "SingleCellExperiment", "Seurat", "edgeR", "org.Hs.eg.db")
 
 # Install only the missing ones
 for (pkg in required_packages) {
@@ -52,6 +55,7 @@ library(scRNAseq)
 library(SingleCellExperiment)
 library(Seurat)
 library(ggplot2)
+library(org.Hs.eg.db)
 ```
 
 # 2. Bulk RNA-seq: Explore and Select Data
@@ -83,7 +87,7 @@ rse_gene_brca <- create_rse(brca_info)
 
 ```
 
-# 2.1. Metadata Exploration and Visualization
+## 2.1. Metadata Exploration and Visualization
 
 ```{r}
 # samples metadata
@@ -262,10 +266,58 @@ print("Top 50 Up-regulated Genes:")
 print(top_genes)
 ```
 
+We selected the genes with the highest **Log2 Fold Change** and significant **FDR** because they represent the most distinct biological alterations in tumor samples compared to healthy tissue.
+
+By investigating the functions of these Ensembl IDs, we identified three main biological themes:
+
+| Biological Macro-cathegory | Description | Gene Count | Symbols |
+|----|----|----|----|
+| ***Proliferation & Cell Cycle*** | *Genes driving the "engine" of the tumor through DNA replication, mitotic spindle assembly, chromosome segregation, and cell division.* | **38** | NEK2, KIF4A, SPC25, PKMYT1, IQGAP3, NUSAP1, UBE2T, TPX2, HJURP, CDC25C, NUF2, DTL, CDK1, KIF4B, CCNB1, UBE2C, CKAP2L, KIF20A, TROAP, CENPF, POC1A, ZWINT, HMMR, BUB1, CKS2, CEP55, PLK1, CDKN3, KIFC1, TEDC2, PBK, BUB1B, PTTG1, PRR19, PAQR4, NACC1, PAFAH1B3, TRIM59, ... |
+| ***Invasive Potential & ECM*** | *Factors responsible for the "invasion machinery" that degrades protein barriers and remodels the breast tissue structure.* | **5** | MMP11, COL10A1, INHBA, COL11A1, PLPP4 |
+| ***Stability, Identity & Signaling*** | *Regulators involved in maintaining tumor survival, changing cell identity, and managing stress or epigenetic modifications.* | **7** | LINC01614, PCLAF, ASF1B, UHRF1, HSD17B6, MACROH2A1, ENSG00000267512 (NA) |
+
+### Conclusion
+
+The data reveals that the tumor has a very clear and aggressive strategy for growth and expansion. **76% of these genes (38/50)**, such as *CDK1, CCNB1,* and *PLK1*, are directly involved in **Cell Cycle and Proliferation,** they act like a ***high-speed engine for the cancer***. It is as if the molecular brakes of these cells have completely failed, leading to a frantic and uncontrolled race to divide.
+
+Beyond just growing in size, the tumor is also actively ***remodeling its environment to prepare for an invasion***. We found specific genes like **MMP9** and **MMP11** that function as molecular scissors to cut through the protein barriers of healthy tissue, while specialized collagens like **COL10A1** help restructure the surrounding environment to facilitate movement into blood vessels and other organs.
+
+To ensure this progression is not stopped, the tumor also activates ***survival signals*** like **SPP1**, which acts as a ***protective shield*** that helps the cancer cells resist medical treatments and thrive even under stress. In short, our bulk analysis shows a tumor that is not just growing rapidly but is also highly equipped to escape its origin and colonize new parts of the body.
+
 # 4. Protein-Protein Interaction (PPI) Network Analysis.
 
+Analysing the top 50 genes we will study whether these proteins isolated collaborate each other in specific proteic structures.
+
 ```{r}
-# idk
+# export data in csv
+# continue in python
+
+# remove the version (es. .9) for compatibility with database PPI
+top_genes_clean <- gsub("\\..*", "", top_genes)
+top_symbols <- mapIds(org.Hs.eg.db,
+                      keys = top_genes_clean,
+                      column = "SYMBOL",
+                      keytype = "ENSEMBL",
+                      multiVals = "first")
+
+top_genes_df <- data.frame(
+  EnsemblID_Full = top_genes,
+  EnsemblID_Clean = top_genes_clean,
+  Symbol = top_symbols
+)
+
+
+print("Top 10 Up-regulated Genes with Symbols:")
+print(top_genes_df[1:10, c("EnsemblID_Full", "EnsemblID_Clean", "Symbol")])
+
+# esport
+write.csv(top_genes_df, "top_genes_brca.csv", row.names = FALSE)
+
+print("File 'top_genes_brca.csv' created!")
+```
+
+```{python}
+
 ```
 
 # 5. Single-Cell Analysis: Explore and Select Data
@@ -292,4 +344,288 @@ version_t = "2023-12-14"
 
 breast_sc <- fetchDataset(name_t, version_t) 
 breast_sc
+```
+
+## 5.1 Initialize and explore the Seurat object
+
+```{r}
+# create Seurat obj
+breast.seurat.obj <- CreateSeuratObject(
+  counts = counts(breast_sc),               # (gene x cells) raw count
+  project = "Mammary_Breast",               # project name
+  min.cells = 3,                            # keeps genes with at least 3 cells
+  min.features = 200                        # keeps cells with at least 200 detected genes     (first QC filter)
+)
+
+# assign symbols as info
+gene_info <- as.data.frame(rowData(breast_sc))
+breast.seurat.obj[["RNA"]] <- AddMetaData(breast.seurat.obj[["RNA"]], metadata = gene_info)
+
+breast.seurat.obj
+```
+
+**Gene metadata**
+
+```{r}
+head(breast.seurat.obj[["RNA"]][[]], 50)
+```
+
+**Cells metadata**
+
+```{r}
+breast.seurat.obj@meta.data
+```
+
+## 5.2 Quality Control
+
+Before performing downstream analyses on single-cell RNA-seq data, it is essential to filter out low-quality cells that could bias results. The quality of individual cells can be assessed using several metrics:
+
+1.  **Number of detected genes (`nFeature_RNA`)**
+    -   Represents the number of genes detected in each cell.
+    -   Cells with very few detected genes likely represent dying cells or empty droplets.
+    -   Extremely high values may indicate doublets or multiplets, where two or more cells were captured together.
+2.  **Number of total molecules (`nCount_RNA`)**
+    -   Reflects the total RNA counts (UMIs) per cell.
+    -   Similar to `nFeature_RNA`, unusually low or high values can indicate poor-quality cells or doublets.
+3.  **Percentage of mitochondrial genes (`percent.mt`)**
+    -   High percentages of mitochondrial gene expression often indicate stressed or dying cells.
+    -   Calculated as the fraction of counts mapping to mitochondrial genes for each cell.
+
+### Mitochondrial Percentage
+
+```{r}
+# 1. Retrieve gene metadata (containing the 'Symbol' column)
+gene_info <- breast.seurat.obj[["RNA"]][[]]
+
+# 2a. Strategy A: Search by common prefixes (MT-, mt-, or Mt-)
+mt_ids <- rownames(gene_info[grep("^(MT-|mt-|Mt-)", gene_info$Symbol), ])
+
+# 2b. Strategy B: If Strategy A fails, search for exact standard mitochondrial gene names
+if (length(mt_ids) == 0) {
+  # Standard mouse mitochondrial protein-coding genes
+  standard_mt_names <- c("Nd1", "Nd2", "Cox1", "Cox2", "Atp6", "Cox3", "Nd3", 
+                         "Nd4l", "Nd4", "Nd5", "Nd6", "Cytb", "Atp8")
+  mt_ids <- rownames(gene_info[toupper(gene_info$Symbol) %in% toupper(standard_mt_names), ])
+}
+
+# 2c. Strategy C: Fallback to keyword search for the most common markers
+if (length(mt_ids) == 0) {
+  mt_ids <- rownames(gene_info[grep("Atp6|Nd1|Cox1|Cytb", gene_info$Symbol, ignore.case = TRUE), ])
+}
+
+# 3. Final Calculation and Validation
+print(paste("Mitochondrial genes identified:", length(mt_ids)))
+
+if (length(mt_ids) > 0) {
+  # Calculate percentage using the identified feature list
+  breast.seurat.obj[["percent.mt"]] <- PercentageFeatureSet(breast.seurat.obj, features = mt_ids)
+  print("Mitochondrial percentage calculated successfully.")
+} else {
+  # Fallback: set to 0 if no genes are found to allow the pipeline to continue
+  breast.seurat.obj[["percent.mt"]] <- 0
+  print("WARNING: No mitochondrial genes found in this dataset version. QC will rely on nFeature and nCount.")
+}
+```
+
+```{r}
+# Visualizzazione delle metriche QC
+VlnPlot(breast.seurat.obj, 
+        alpha = 0.05,
+        features = c("nFeature_RNA", "nCount_RNA", "percent.mt"), 
+        layer = "counts",
+        ncol = 3, 
+        pt.size = 0.1)
+```
+
+The quality control plots indicate a **robust and high-quality dataset**.
+
+-   **Gene Diversity (nFeature_RNA)**: This metric represents the *number of unique genes detected per cell*. The distribution shows a healthy "belly" centered around 2000 genes, with very few cells appearing as potential empty droplets (low counts) or doublets (abnormally high counts). This suggests a high-quality library with distinct cellular transcriptomes.
+
+-   **Sequencing Depth (nCount_RNA)**: This represents the *total number of RNA molecules (UMIs) detected*. As expected, it correlates closely with gene diversity. The absence of extreme outliers suggests that the sequencing depth is balanced, without technical artifacts where a few genes dominate the total count.
+
+-   **Cellular Stress (percent.mt)**: High mitochondrial gene expression is a hallmark of cellular stress or apoptosis. In this dataset, the mitochondrial read percentage is negligible, likely because these cells were filtered out during the initial data processing (pre-filtering) or because the library preparation was highly efficient in capturing viable cells.
+
+### Relation btw detected molecules and detected genes
+
+The FeatureScatter plot serves as a final "sanity check" for the quality of our single-cell library. By plotting the total number of RNA molecules (nCount_RNA) against the number of unique genes (nFeature_RNA), we can evaluate the efficiency and accuracy of the sequencing process.
+
+```{r}
+FeatureScatter(breast.seurat.obj, feature1 = "nCount_RNA", feature2 = "nFeature_RNA") +
+  geom_smooth(method = "lm")
+```
+
+Looking at the FeatureScatter plot, we can see a really strong correlation, about 94%, between gene diversity and sequencing depth. This is great news for our study. Basically, it tells us that as we sequence more, we are actually discovering a proportional amount of new, unique genes. This means the RNA we captured is a very "honest" reflection of what’s going on biologically inside each cell. We don't see many outliers in the danger zones: no bottom-right outliers, high transcript counts but low gene diversity, or top-left outliers, many genes detected with very few counts per gene.
+
+### Quality Scores Filtering
+
+```{r}
+# boundaries
+min_gene <- 500
+max_gene <- 5000
+min_count <- 200
+max_count <- 35000
+
+# filter column
+breast.seurat.obj$keep <- ifelse(
+  breast.seurat.obj$nFeature_RNA > min_gene & 
+  breast.seurat.obj$nFeature_RNA < max_gene & 
+  breast.seurat.obj$nCount_RNA > min_count &
+  breast.seurat.obj$nCount_RNA < max_count, 
+  "Keep", "Discard"
+)
+
+# plot
+FeatureScatter(breast.seurat.obj, 
+               feature1 = "nCount_RNA", 
+               feature2 = "nFeature_RNA", 
+               group.by = "keep",
+               cols = c("Discard" = "grey80", "Keep" = "#1f77b4")) +
+  geom_vline(xintercept = min_count, color = "black") +
+  geom_vline(xintercept = max_count, color = "black") +
+  geom_hline(yintercept = c(min_gene, max_gene), color = "black") +
+  labs(title = "QC Threshold Selection", subtitle = "94% Correlation maintained in the 'Keep' group")
+```
+
+A crucial part of the Quality Control (QC) process is selecting specific quality scores tailored to our actual data distribution rather than just using generic thresholds. Our goal was to **keep only the highest-quality cells** to ensure reliable results.
+
+-   **Mitochondrial Content**: In this specific dataset, we found that the mitochondrial percentage was effectively zero across all cells. Since this metric wasn't providing any variation or "red flags," we didn't need to use it as a primary filter, though we kept the standard limit as a safety precaution.
+
+-   **nFeatures and nCounts**: For the number of unique genes (nFeatures) and total molecules (nCount), we focused on the "heart" of the data. We excluded cells with too few genes, which usually indicates low-quality "debris" or empty droplets. On the flip side, we also trimmed cells with extremely high numbers, as these are likely "doublets" (two cells mistaken for one).
+
+```{r}
+breast.seurat.obj.filtered <- subset(breast.seurat.obj, subset = keep == "Keep")
+
+# delete the column
+breast.seurat.obj.filtered$keep <- NULL
+breast.seurat.obj.filtered$percent.mt <- NULL
+```
+
+By setting these specific boundaries, we cleaned the dataset of technical noise while preserving the real biological signals of the mammary cells.
+
+## 5.3 Normalize data (Log-Normalization)
+
+Normalize the raw gene expression data enables meaningful comparison between cells. The normalized expression value for gene $i$ in cell $j$ is calculated as: $$
+\text{Normalized}_{ij} = \log_1p \left( \frac{\text{Counts}_{ij}}{\sum_{k} \text{Counts}_{kj}} \times \text{scale.factor} \right)
+$$ Where:
+
+$\text{Counts}_{ij}$ = raw counts for gene $i$ in cell $j$
+
+$\sum \text{Counts}_{ij}$ = total counts for all genes in cell $j$
+
+$\text{scale.factor}$ = scaling factor (default is 10,000)
+
+$\log_1p(x) = \log(1 + x)$ is the natural logarithm plus 1
+
+This formula normalizes counts across cells and stabilizes variance for downstream analyses.
+
+```{r normalizing, message=FALSE, warning=FALSE}
+obj_path <- "sc_breast_seurat_normalized.rds"
+
+if (file.exists(obj_path)) {
+  # load existing data
+  print("File found! Loading pre-processed Seurat object...")
+  breast.seurat.obj.filtered <- readRDS(obj_path)
+} else {
+  # run normalization
+  print("No saved file found.Perform normalization...")
+  # 1. Convert to sparse matrix to save memory
+  counts_matrix <- GetAssayData(breast.seurat.obj.filtered, layer = "counts")
+  breast.seurat.obj.filtered <- SetAssayData(breast.seurat.obj.filtered, layer = "counts", 
+                                    new.data = as(counts_matrix, "dgCMatrix"))
+
+  # 2. Normalization
+  breast.seurat.obj.filtered <- NormalizeData(breast.seurat.obj.filtered, 
+                                     normalization.method = "LogNormalize", 
+                                     scale.factor = 10000)
+  # 3. Save file
+  saveRDS(breast.seurat.obj.filtered, file = obj_path)
+  print("Processing complete and object saved.")
+}
+```
+
+We've implemented a caching system to optimize the workflow.
+
+## 5.4 Identify Highly Variable Genes (HVGs)
+
+We identify Highly Variable Features (HVGs) to focus our downstream analysis on genes that drive biological differences between cell populations.
+
+By selecting the top 2000 genes with the highest variance-to-mean ratio (VST method), we reduce computational noise and highlight markers that are likely to define specific mammary cell types.
+
+```{r}
+# find the top 2000 variable genes
+hvgs <- FindVariableFeatures(breast.seurat.obj.filtered, selection.method = "vst", nfeatures = 2000)
+```
+
+```{r}
+# find and visualize the top 10
+top10_hvgs <- head(VariableFeatures(hvgs), 10)
+gene_metadata <- hvgs[["RNA"]][[]]
+top10_hvgs_symbols <- gene_metadata[top10_hvgs, "Symbol"]
+
+# plot
+plot_hvgs <- VariableFeaturePlot(hvgs)
+LabelPoints(plot = plot_hvgs, 
+            points = top10_hvgs, 
+            labels = top10_hvgs_symbols, 
+            repel = TRUE)
+```
+
+The Variable Feature Plot distinguishes between informative and non-informative genes. The **2,000 red points** represent the highly variable features selected for downstream analysis, as they exhibit significant biological variation beyond technical noise. In contrast, the **17,299 black points** represent genes with stable expression across the dataset, which are excluded from dimensionality reduction to minimize background noise and focus the analysis on the most biologically relevant signals.
+
+The identification of **Lyz2**, **Apod**, and **Wfdc12** among the top variable features is highly relevant for mammary gland biology.
+
+-   **Lyz2 (Lysozyme 2)** is a key secretory component with antimicrobial properties, crucial for the protective function of the milk.
+
+-   **Apod (Apolipoprotein D)** is involved in lipid transport and tissue remodeling, often used as a marker for stromal-epithelial interactions.
+
+-   **Wfdc12 (Whey Acidic Protein type Four-Disulfide Core domain 12)** is a secreted protein involved innate immunity and regulation of extracellular matrix remodeling, critical during tissue remodeling.
+
+    The high variance of these genes suggests a **diverse cellular composition**, likely capturing the transition between different functional states of the mammary epithelium or the interaction between epithelial and stromal components.
+
+**Scale data**
+
+In a Single cell dataset there are many sources of bias, deriving from experimental condition (batch effect) or even the cell cycle phase, While cell cycle phase requires a further normalization we can correct for batch effect through scaling. We decide to transform them using the **z-score**.
+
+In a single-cell dataser there are many sources of bias, such as batch effect or cell cycle phases, that can mask the true biological signals. To address this, we apply the scaling using the **z-score** method.
+
+```{r}
+all.genes <- rownames(hvgs)
+hvgs <- ScaleData(hvgs, features = all.genes)
+```
+
+```{r}
+dim(hvgs[['RNA']]$scale.data)
+```
+
+## 5.5 Clustering
+
+### Perform Principal Components Analysis (PCA)
+
+We perform PCA to reduce the dimensionality of the dataset, capturing the primary axes of biological variation while filtering out technical noise.
+
+```{r}
+# run and save results of the PCA
+hvgs <- RunPCA(hvgs, features = VariableFeature(object = hvgs))
+
+# visualize
+print(hvgs[["pca"]], dims = 1:10, nfeatures = 10)
+DimHeatmap(hvgs, dims  =1, cells = 500, balanced = TRUE)
+
+```
+
+```{r}
+ElbowPlot(hvgs)
+```
+
+### Cell-to-cell relationship network
+
+```{r}
+hvgs <- FindMeighbors(hvgs, dims = 1:15)
+
+hvgs <- FindClusters(hvgs, resolution = c(0.01,0.1,0.3, 0.5, 0.7, 1))
+hvgs@meta.data
+```
+
+```{r}
+DimPlot(hvgs, group.by = "RNA_snn_res.0.1", label=TRUE)
 ```

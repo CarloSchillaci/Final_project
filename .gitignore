@@ -4,3 +4,7 @@
 .httr-oauth
 .DS_Store
 .quarto
+.RDataTmp
+.RDataTmp1
+
+top_50_up_regulated_with_symbols.csvsc_breast_seurat_normalized.rds 
