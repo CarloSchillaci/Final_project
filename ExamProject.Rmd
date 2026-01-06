@@ -45,6 +45,12 @@ for (pkg in required_packages) {
     }
 }
 
+#python libraries
+#py_install("pandas")
+#py_install("genopyc")
+#py_install("graphlot")
+#py_install("networkx")
+
 ```
 
 ```{r, message=FALSE, warning=FALSE}
@@ -56,6 +62,7 @@ library(SingleCellExperiment)
 library(Seurat)
 library(ggplot2)
 library(org.Hs.eg.db)
+library(reticulate)
 ```
 
 # 2. Bulk RNA-seq: Explore and Select Data
@@ -329,6 +336,154 @@ if os.path.exists(csv_path):
 else:
     # Se il file non esiste, esegui il codice per generarlo
     print("File not found. Use local file...")
+<<<<<<< Updated upstream
+=======
+```
+
+#4.1 Download the Human Interactome
+
+```{python}
+hippie=pd.read_csv("HIPPIE-current.mitab.txt",sep='\t')
+hippie
+```
+
+```{python}
+#Parse the columns headers
+hippie.columns=[x.replace(" ", "_") for x in hippie.columns]
+hippie
+```
+
+#4.2 Build the edge list for the PPI Network
+
+```{python}
+# Modify names in the columns to obtain only the name of the protein
+
+edges=hippie[hippie.Confidence_Value>0.65] #Filtrate as confidence score
+edges['ID_Interactor_A']=edges['ID_Interactor_A'].apply(lambda x: x.replace('entrez gene:',''))
+edges['ID_Interactor_B']=edges['ID_Interactor_B'].apply(lambda x: x.replace('entrez gene:',''))
+```
+
+#4.3 Check if all the edge genes are still updated in NCBI
+
+```{python}
+#Download current gene list from NCBI
+genes=pd.read_csv("https://ftp.ncbi.nih.gov/gene/DATA/GENE_INFO/Mammalia/Homo_sapiens.gene_info.gz",sep='\t')
+genes
+```
+
+```{python}
+# Convert the same data type of hippie dataset
+def convert_to_str(integer):
+    return str(integer)
+genes.GeneID=genes.GeneID.apply(lambda x: convert_to_str(x))
+
+#keep only the genes present in the human genes database
+edges = edges[(edges.ID_Interactor_A.isin(genes.GeneID.tolist()))&(edges.ID_Interactor_B.isin(genes.GeneID.tolist()))]
+edges.head()
+```
+
+#4.4 Build the PPI Network
+
+```{python}
+import networkx as nx
+HippieNet = nx.from_pandas_edgelist(edges,source='ID_Interactor_A',target = 'ID_Interactor_B')
+
+# How many nodes and edges
+print(HippieNet.number_of_edges()) # interactions
+print(HippieNet.number_of_nodes()) # proteins
+```
+
+# 4.5 Plot of the degree distribution
+
+```{python}
+import graphlot as gpl
+gpl.plot_degree_distribution(HippieNet)
+```
+
+# 4.6 Simplyfy the Network
+
+```{python}
+HippieNet.remove_edges_from(nx.selfloop_edges(HippieNet))
+print(HippieNet.number_of_edges())
+```
+
+```{python}
+# List all the connected components
+
+print(f'There are {len(list(nx.connected_components(HippieNet)))} disconnected components')
+```
+
+```{python}
+# Keep the largest connected components (lcc)
+
+lcc_nodes = max(nx.connected_components(HippieNet), key=len)
+lcc_HippieNet = HippieNet.subgraph(lcc_nodes).copy()
+print(f'The largest connected component has {lcc_HippieNet.number_of_nodes()} nodes and {lcc_HippieNet.number_of_edges()} edges')
+```
+
+```{python}
+import genopyc as gp
+
+# Convert the same data type of hippie dataset
+def conv_to_entrez(symbol):
+    try:
+        # map the symbol to the first entrez ID found
+        return str(gp.geneId_mapping(symbol, 'symbol', 'entrez')[0])
+    except:
+        return None
+
+top_genes_df["Gene_ID"] = top_genes_df["Symbol"].apply(conv_to_entrez)
+
+top_genes_df = top_genes_df.dropna(subset=["Symbol"])
+
+top_genes = top_genes_df["Gene_ID"].to_list()
+```
+
+#4.7 Run the Random-Walking algorithm
+
+```{python}
+from random_walker import random_walker
+
+scores,meta = random_walker(lcc_HippieNet, top_genes, steps_per_walk=1000, seed=42)
+
+```
+
+#4.8 Create enriched disease submodule
+
+```{python}
+print("Missing starts:", meta["missing_starts"])
+print("Used starts:", meta["used_starts"])
+# top 30 nodes
+top30 = sorted(scores.items(), key=lambda kv: kv[1], reverse=True)[:30]
+print("Top5:", top30)
+```
+
+```{python}
+top_30_geneids = [gene_id for (gene_id, score) in top30]    
+enriched_genes = [g for g in top_30_geneids if g not in top_genes]
+
+enriched_module=lcc_HippieNet.subgraph(top_30_geneids)
+print('Enriched Disease Module number of edges:', enriched_module.number_of_edges(),
+      '\nEnriched Disease Module number of nodes:',enriched_module.number_of_nodes())
+```
+
+#4.9 Visualize the submodule
+
+```{python}
+# First we will add an attribute to distinguish between seed genes and enriched genes
+
+
+for node in enriched_module.nodes(data=True): # Iterate over the nodes
+    node[1]['gene_symbol']=gp.geneId_mapping(int(node[0]),'entrez','symbol')[0] # convert the entrezID to gene symbol (better understanding of the gene)
+    if node[0] in enriched_genes:  # store the information of belonging to seed or not 
+        node[1]['enriched'] = 'enriched'
+    else:                     
+        node[1]['enriched']= 'seed'
+```
+
+```{python}
+gpl.visualize_network(enriched_module,node_color_attribute='enriched',node_annotation='gene_symbol', legend='enriched')
+>>>>>>> Stashed changes
 ```
 
 # 5. Single-Cell Analysis: Explore and Select Data
