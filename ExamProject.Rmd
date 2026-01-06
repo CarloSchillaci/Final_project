@@ -2,11 +2,54 @@
 
 ---
 title: "Exam Project"
+authors: Bernacchia Alessia, Schillaci Carlo, Villani Giacomo
 ---
 
-# 0. how i setted up git
+# Transcriptomic Landscape of the Mammary Gland: From Bulk Signatures to Single-Cell Precision
 
-```{python}
+## Introduction
+
+The study of breast tissue biology is fundamental for understanding both normal physiological development and the molecular mechanisms underlying pathological transformations, such as breast cancer. This project investigates the mammary ecosystem through a **multi-scale computational approach**.
+
+Initially, we focus on **Bulk RNA-seq data** from the TCGA-BRCA cohort to identify the "global" transcriptomic shifts that occur in tumor tissues compared to healthy samples. By integrating these findings with **Protein-Protein Interaction (PPI) networks**, we identify the central biological hubs that drive tumor progression and invasion.
+
+However, bulk analysis provides an average signal that masks cellular heterogeneity. To overcome this limitation, the second part of the project utilizes **Single-Cell RNA-seq (scRNA-seq)** data from the *Bach mammary 2017* dataset. This allows us to deconstruct the tissue into its individual components, identifying specialized epithelial, stromal, and immune cell populations. By bridging bulk signals with single-cell resolution, this study provides a high-fidelity map of the mammary gland's molecular and cellular architecture.
+
+### Table of Contents\*\*
+
+#### 1. Project Setup and Computational Environment
+
+*Initialization of R and Python environments, library management, and GitHub integration for reproducible research.*
+
+#### 2. Bulk RNA-seq: Exploration of the TCGA-BRCA Cohort
+
+*Data retrieval using `recount3`, metadata exploration (tumor stages, vital status, and demographics), and preliminary data visualization.*
+
+#### 3. Differential Expression Analysis (DEGs)
+
+*Implementation of the `edgeR` pipeline to identify significantly up-regulated and down-regulated genes in Primary Tumors versus Solid Tissue Normal samples, including Volcano Plot visualization and functional categorization of top markers.*
+
+#### 4. Protein-Protein Interaction (PPI) Network Analysis
+
+*Integration of transcriptomic data with the HIPPIE human interactome. Construction of a network model to identify enriched disease submodules using random-walking algorithms, highlighting the collaboration between proteins driving the oncogenic phenotype.*
+
+#### 5. Single-Cell Analysis: Cellular Heterogeneity and Annotation
+
+*A complete Seurat-based workflow including:*
+
+-   **Quality Control (QC):** Filtering cells based on mitochondrial content and gene diversity.
+
+-   **Dimensionality Reduction:** Identifying Highly Variable Genes (HVGs), performing PCA, and selecting optimal Principal Components via Elbow Plots.
+
+-   **Clustering and Visualization:** Non-linear dimensionality reduction via UMAP and optimization of clustering resolution (0.1).
+
+-   **Biological Annotation:** Identification of cluster-specific markers (e.g., *Ltf*, *Lep*, *Gjb6*) to define the identity and functional role of 9 distinct cell populations.
+
+# 1. Project Setup and Libraries
+
+**Github setup**
+
+```{python setup}
 #install.packages(c("usethis", "gitcreds"))
 #library(usethis)
 
@@ -22,8 +65,6 @@ title: "Exam Project"
 ## creates repo on GitHub and pushes
 #use_github()
 ```
-
-# 1. Project Setup and Libraries
 
 ```{r setup, message=FALSE, warning=FALSE}
 
@@ -55,6 +96,7 @@ for (pkg in required_packages) {
 
 ```{r, message=FALSE, warning=FALSE}
 # Load libraries
+library(dplyr)
 library(recount3)
 library(edgeR)
 library(scRNAseq)
@@ -278,7 +320,7 @@ We selected the genes with the highest **Log2 Fold Change** and significant **FD
 By investigating the functions of these Ensembl IDs, we identified three main biological themes:
 
 | Biological Macro-cathegory | Description | Gene Count | Symbols |
-|------------------|------------------|------------------|------------------|
+|----|----|----|----|
 | ***Proliferation & Cell Cycle*** | *Genes driving the "engine" of the tumor through DNA replication, mitotic spindle assembly, chromosome segregation, and cell division.* | **38** | NEK2, KIF4A, SPC25, PKMYT1, IQGAP3, NUSAP1, UBE2T, TPX2, HJURP, CDC25C, NUF2, DTL, CDK1, KIF4B, CCNB1, UBE2C, CKAP2L, KIF20A, TROAP, CENPF, POC1A, ZWINT, HMMR, BUB1, CKS2, CEP55, PLK1, CDKN3, KIFC1, TEDC2, PBK, BUB1B, PTTG1, PRR19, PAQR4, NACC1, PAFAH1B3, TRIM59, ... |
 | ***Invasive Potential & ECM*** | *Factors responsible for the "invasion machinery" that degrades protein barriers and remodels the breast tissue structure.* | **5** | MMP11, COL10A1, INHBA, COL11A1, PLPP4 |
 | ***Stability, Identity & Signaling*** | *Regulators involved in maintaining tumor survival, changing cell identity, and managing stress or epigenetic modifications.* | **7** | LINC01614, PCLAF, ASF1B, UHRF1, HSD17B6, MACROH2A1, ENSG00000267512 (NA) |
@@ -336,8 +378,6 @@ if os.path.exists(csv_path):
 else:
     # Se il file non esiste, esegui il codice per generarlo
     print("File not found. Use local file...")
-<<<<<<< Updated upstream
-=======
 ```
 
 #4.1 Download the Human Interactome
@@ -483,7 +523,6 @@ for node in enriched_module.nodes(data=True): # Iterate over the nodes
 
 ```{python}
 gpl.visualize_network(enriched_module,node_color_attribute='enriched',node_annotation='gene_symbol', legend='enriched')
->>>>>>> Stashed changes
 ```
 
 # 5. Single-Cell Analysis: Explore and Select Data
@@ -850,3 +889,91 @@ DimPlot(hvgs_umap, reduction = "umap", group.by = "RNA_snn_res.0.1", label = TRU
 ```
 
 The UMAP projection shows 9 well-distinct 'islands', indicating that the combination of Quality Control, normalization, and the selected resolution (0.1) successfully isolated the biological signal from technical noise. The clear separation between clusters suggests that each group represents a unique cellular identity or functional state within the mammary tissue.
+
+## 5.6 Markers Identification
+
+To define the biological identity of the 9 clusters previously identified, we perform a differential expression analysis. This process identifies **markers**: genes that are significantly upregulated in a specific cluster compared to all other cells. These genes serve as "molecular signatures" that allow us to annotate the clusters into specific cell types (e.g., Luminal, Basal, or Immune cells).
+
+```{r caching_markers}
+obj_path <- "sc_breast_markers_res01.rds"
+
+if (file.exists(obj_path)) {
+  print("Marker file found! Loading object...")
+  breast.markers <- readRDS(obj_path)
+} else {
+  print("No marker file found. Running markers (this might take a moment)...")
+  breast.markers <- FindAllMarkers(
+    hvgs_umap,
+    only.pos = TRUE,          # consider over-expressed geens
+    min.pct = 0.25,           # present in at least 25% of the cells in the cluster
+    logfc.threshold = 0.25    # with a fold change (incr expression) of 25%
+  )
+  # save
+  saveRDS(breast.markers, file = obj_path)
+  print("Markers computed and object saved.")
+}
+
+```
+
+```{r}
+breast.markers$Symbol <- hvgs_umap[["RNA"]][[]]$Symbol[match(breast.markers$gene, rownames(hvgs_umap))]
+
+breast.markers |>
+    group_by(cluster) |>
+    slice_max(n = 2, order_by = avg_log2FC) |>
+    select(cluster, Symbol, avg_log2FC, p_val_adj)
+```
+
+|  |  |  |  |
+|----|----|----|----|
+| **Cluster** | **Top Marker Genes** | **Biological Identity** | **Biological Role** |
+| **0** | *Lep, Optc* | **Adipocytes** | Specialized cells for fat storage and hormonal regulation in mammary stroma. |
+| **1** | *Ido1, Aoc1* | **Activated Epithelial/Immune** | Cells showing an interferon-response or inflammatory signaling state. |
+| **2** | *Gjb6, Krt5* | **Basal / Myoepithelial** | Contractile cells forming the outer layer of the mammary ducts. |
+| **3** | *Ltf, Clic6* | **Secretory Luminal** | Differentiated epithelial cells responsible for milk protein production (*Ltf*). |
+| **4** | *Wif1, Adamts18* | **Progenitors / Niche** | Cells involved in tissue morphogenesis and developmental signaling. |
+| **5** | *Slamf7, Mmp12* | **Macrophages** | Myeloid cells involved in tissue surveillance and remodeling. |
+| **6** | *Ifi205, Osr2* | **Activated Fibroblasts** | Mesenchymal cells forming the structural scaffold of the mammary gland. |
+| **7** | *Selp, Sele* | **Endothelial Cells** | Vascular cells lining the blood vessels (Selection-E/P markers). |
+| **8** | *Map3k7cl, P2rx1* | **Immune / Signaling** | Potential lymphoid or specialized immune cells involved in P2X signaling. |
+| **9** | *Pnmt, Unc5d* | **Rare / Axonal-Guidance** | Small population with unique signaling markers often found in specific niches. |
+
+```{r}
+# cells clusters distribution
+prop_table <- as.data.frame(prop.table(table(Idents(hvgs_umap))))
+colnames(prop_table) <- c("Cluster", "Proportion")
+
+ggplot(prop_table, aes(x = Cluster, y = Proportion, fill = Cluster)) +
+  geom_bar(stat = "identity") +
+  theme_minimal() +
+  labs(title = "Cell Type Composition", y = "Fraction of total cells")
+
+# dot plot for top 2 genes in each cluster
+hvgs_viz <- hvgs_umap
+
+symbols <- make.unique(hvgs_viz[["RNA"]][[]]$Symbol)
+rownames(hvgs_viz[["RNA"]]) <- symbols
+
+top2_genes <- breast.markers %>%
+    group_by(cluster) %>%
+    slice_max(n = 2, order_by = avg_log2FC) %>%
+    pull(Symbol)
+
+DotPlot(hvgs_viz, features = top2_genes) + 
+    RotatedAxis() + 
+    scale_colour_gradient2(low = "blue", mid = "white", high = "red") +
+    labs(title = "Top 2 Marker Genes per Cluster",
+         x = "Marker Genes",
+         y = "Cell Clusters")
+```
+
+```{r viz_markers, fig.width=15, fig.height=10}
+FeaturePlot(hvgs_viz, 
+            features = c("Optc", "Ido1", "1700012B07Rik", "Ltf", "Wif1", "Mmp12", "Ifi205", "Selp", "Map3k7cl", "Pnmt"), 
+            ncol = 3, 
+            cols = c("lightgrey", "red"))
+```
+
+The spatial distribution of the top 10 markers across the UMAP space provides definitive evidence of the robustness of our clustering. As shown in the multi-panel **FeaturePlot**, each selected marker precisely "illuminates" a specific cluster with minimal background noise or overlap.
+
+Ultimately, the perfect alignment between the statistical markers and the visual clusters demonstrates that our analysis has successfully transformed raw transcriptomic data into a high-fidelity map of the mammary ecosystem, providing a reliable foundation for any further functional or pathological investigation.
