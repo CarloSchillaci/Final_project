@@ -77,7 +77,7 @@ if (!require("BiocManager", quietly = TRUE))
 
 
 # Define the list of packages you need
-required_packages <- c("recount3", "scRNAseq", "SingleCellExperiment", "Seurat", "edgeR", "org.Hs.eg.db")
+required_packages <- c("dplyr", "recount3", "scRNAseq", "SingleCellExperiment", "Seurat", "edgeR", "org.Hs.eg.db")
 
 # Install only the missing ones
 for (pkg in required_packages) {
@@ -86,11 +86,18 @@ for (pkg in required_packages) {
     }
 }
 
-#python libraries
-#py_install("pandas")
-#py_install("genopyc")
-#py_install("graphlot")
-#py_install("networkx")
+# python libraries
+if (!require("reticulate", quietly = TRUE)) install.packages("reticulate")
+    library(reticulate)
+
+# python libraries required
+required_py_pkgs <- c("pandas", "genopyc", "graphlot", "networkx")
+
+for (py_pkg in required_py_pkgs) {
+    if (!py_module_available(py_pkg)) {
+        py_install(py_pkg)
+    }
+}
 
 ```
 
@@ -112,7 +119,6 @@ library(reticulate)
 We will use recount3 to download data
 
 ```{r}
-
 projects <- available_projects()
 ```
 
@@ -248,9 +254,9 @@ dge <- calcNormFactors(dge)
 # OPTIONAAAAAL KINDA
 # run this just one time, it takes 10 minutes or something like that
 
-#colors <- c("blue", "red")[as.numeric(group_factor)]
-#plotMDS(dge, col=colors, pch=19, main="MDS Plot: Tumor vs Normal")
-#legend("topleft", legend=levels(group_factor), fill=c("blue", "red"))
+colors <- c("blue", "red")[as.numeric(group_factor)]
+plotMDS(dge, col=colors, pch=19, main="MDS Plot: Tumor vs Normal")
+legend("topleft", legend=levels(group_factor), fill=c("blue", "red"))
 ```
 
 Blue (Normal): Tightly clustered, meaning healthy tissue is consistent.
@@ -259,15 +265,26 @@ Red (Tumor): Distinct from normal, but more spread out (heterogeneous), which is
 
 Since the plot confirms your groups are biologically distinct, we can confidently proceed with the statistical testing.
 
-```{r}
-## Design Matrix 
-# the intercept is the regular tissue, the coefficient is the tumor
-design <- model.matrix(~ group_factor)
-colnames(design) <- levels(group_factor)
+```{r caching_deg}
+obj_path <- "breast_deg.rds"
 
-## Estimate Dispersion
-# calculates how much gene expression varies between biological replicates.
-dge <- estimateDisp(dge, design)
+if (file.exists(obj_path)) {
+  print("DEG file found! Loading object...")
+  dge <- readRDS(obj_path)
+} else {
+  print("No DEG file found. Running DEG (this might take a moment)...")
+  ## Design Matrix 
+  # the intercept is the regular tissue, the coefficient is the tumor
+  design <- model.matrix(~ group_factor)
+  colnames(design) <- levels(group_factor)
+
+  ## Estimate Dispersion
+  # calculates how much gene expression varies between biological replicates.
+  dge <- estimateDisp(dge, design)
+  # save
+  saveRDS(dge, file = obj_path)
+  print("DEG computed and object saved.")
+}
 ```
 
 ```{r}
@@ -320,7 +337,7 @@ We selected the genes with the highest **Log2 Fold Change** and significant **FD
 By investigating the functions of these Ensembl IDs, we identified three main biological themes:
 
 | Biological Macro-cathegory | Description | Gene Count | Symbols |
-|----|----|----|----|
+|------------------|------------------|------------------|------------------|
 | ***Proliferation & Cell Cycle*** | *Genes driving the "engine" of the tumor through DNA replication, mitotic spindle assembly, chromosome segregation, and cell division.* | **38** | NEK2, KIF4A, SPC25, PKMYT1, IQGAP3, NUSAP1, UBE2T, TPX2, HJURP, CDC25C, NUF2, DTL, CDK1, KIF4B, CCNB1, UBE2C, CKAP2L, KIF20A, TROAP, CENPF, POC1A, ZWINT, HMMR, BUB1, CKS2, CEP55, PLK1, CDKN3, KIFC1, TEDC2, PBK, BUB1B, PTTG1, PRR19, PAQR4, NACC1, PAFAH1B3, TRIM59, ... |
 | ***Invasive Potential & ECM*** | *Factors responsible for the "invasion machinery" that degrades protein barriers and remodels the breast tissue structure.* | **5** | MMP11, COL10A1, INHBA, COL11A1, PLPP4 |
 | ***Stability, Identity & Signaling*** | *Regulators involved in maintaining tumor survival, changing cell identity, and managing stress or epigenetic modifications.* | **7** | LINC01614, PCLAF, ASF1B, UHRF1, HSD17B6, MACROH2A1, ENSG00000267512 (NA) |
@@ -809,7 +826,6 @@ dim(hvgs[['RNA']]$scale.data)
 We perform PCA to reduce the dimensionality of the dataset, capturing the primary axes of biological variation while filtering out technical noise.
 
 ```{r}
-
 # run PCA
 hvgs <- RunPCA(hvgs, features = VariableFeatures(object = hvgs))
 # saveRDS(hvgs, file = pca_obj_path)
@@ -828,7 +844,7 @@ hvgs <- RunPCA(hvgs, features = VariableFeatures(object = hvgs))
 #}
 
 # visualize
-print(hvgs_symbol[["pca"]], dims = 1:10, nfeatures = 5)
+print(hvgs[["pca"]], dims = 1:10, nfeatures = 5)
 DimHeatmap(hvgs, dims  =1, cells = 100, balanced = TRUE)
 DimHeatmap(hvgs, dims  =2, cells = 100, balanced = TRUE)
 DimHeatmap(hvgs, dims  =15, cells = 100, balanced = TRUE)
@@ -925,7 +941,7 @@ breast.markers |>
 ```
 
 |  |  |  |  |
-|----|----|----|----|
+|------------------|------------------|------------------|------------------|
 | **Cluster** | **Top Marker Genes** | **Biological Identity** | **Biological Role** |
 | **0** | *Lep, Optc* | **Adipocytes** | Specialized cells for fat storage and hormonal regulation in mammary stroma. |
 | **1** | *Ido1, Aoc1* | **Activated Epithelial/Immune** | Cells showing an interferon-response or inflammatory signaling state. |
