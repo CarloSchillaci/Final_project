@@ -3,6 +3,9 @@
 ---
 title: "Exam Project"
 authors: Bernacchia Alessia, Schillaci Carlo, Villani Giacomo
+output:
+  html_document:
+    df_print: paged
 ---
 
 # Transcriptomic Landscape of the Mammary Gland: From Bulk Signatures to Single-Cell Precision
@@ -15,6 +18,16 @@ Initially, we focus on **Bulk RNA-seq data** from the TCGA-BRCA cohort to identi
 
 However, bulk analysis provides an average signal that masks cellular heterogeneity. To overcome this limitation, the second part of the project utilizes **Single-Cell RNA-seq (scRNA-seq)** data from the *Bach mammary 2017* dataset. This allows us to deconstruct the tissue into its individual components, identifying specialized epithelial, stromal, and immune cell populations. By bridging bulk signals with single-cell resolution, this study provides a high-fidelity map of the mammary gland's molecular and cellular architecture.
 
+## **Research Questions**
+
+This project aims to answer three specific questions:
+
+1.  **Global Dysregulation:** What are the dominant transcriptomic shifts that distinguish a Primary Tumor from Solid Tissue Normal? (Addressed via *TCGA-BRCA Analysis*)
+
+2.  **Functional Architecture:** Do these differentially expressed genes work in isolation, or do they form specific functional modules that drive the oncogenic phenotype? (Addressed via *PPI Network Analysis*)
+
+3.  **Cellular Heterogeneity:** How is the mammary gland composed at the cellular level, and can we identify specific markers for specialized populations? (Addressed via *Single-Cell Analysis*)
+
 ### Table of Contents\*\*
 
 #### 1. Project Setup and Computational Environment
@@ -23,11 +36,19 @@ However, bulk analysis provides an average signal that masks cellular heterogene
 
 #### 2. Bulk RNA-seq: Exploration of the TCGA-BRCA Cohort
 
-*Data retrieval using `recount3`, metadata exploration (tumor stages, vital status, and demographics), and preliminary data visualization.*
+The initial exploration focuses on the TCGA-BRCA (Breast Invasive Carcinoma) dataset:
+
+-   **Metadata Analysis:** The team explores various clinical parameters, including **tumor stages**, **morphological codes**, **vital status**, and **age at diagnosis**.
+
+-   **Visualization:** Distribution of these features is visualized through barplots and histograms to understand the cohort's composition before proceeding to statistical testing.
 
 #### 3. Differential Expression Analysis (DEGs)
 
 *Implementation of the `edgeR` pipeline to identify significantly up-regulated and down-regulated genes in Primary Tumors versus Solid Tissue Normal samples, including Volcano Plot visualization and functional categorization of top markers.*
+
+-   **Filtering:** Metastatic samples are removed to focus purely on the contrast between primary oncogenic tissue and healthy control tissue.
+
+-   **Statistical Foundation:** The pipeline uses `edgeR` to calculate normalization factors and estimate dispersion, ensuring that biological variation is accurately distinguished from technical noise
 
 #### 4. Protein-Protein Interaction (PPI) Network Analysis
 
@@ -49,7 +70,7 @@ However, bulk analysis provides an average signal that masks cellular heterogene
 
 **Github setup**
 
-```{python setup}
+```{python}
 #install.packages(c("usethis", "gitcreds"))
 #library(usethis)
 
@@ -66,14 +87,17 @@ However, bulk analysis provides an average signal that masks cellular heterogene
 #use_github()
 ```
 
-```{r setup, message=FALSE, warning=FALSE}
+```{r, message=FALSE, warning=FALSE}
 
 if (!require("BiocManager", quietly = TRUE))
     install.packages("BiocManager")
 
+if (!require("org.Hs.eg.db", quietly = TRUE)) BiocManager::install("org.Hs.eg.db")
+
 
 #BiocManager::install("recount3", force = TRUE) 
 #BiocManager::install(c("scRNAseq", "SingleCellExperiment", "Seurat", "edgeR"))
+
 
 
 # Define the list of packages you need
@@ -116,7 +140,7 @@ library(reticulate)
 
 # 2. Bulk RNA-seq: Explore and Select Data
 
-We will use recount3 to download data
+We will use `recount3` to download data The `recount3` package enables access to a large amount of uniformly processed RNA-seq data from human and mouse.
 
 ```{r}
 projects <- available_projects()
@@ -130,6 +154,8 @@ projects <- available_projects()
 tcga_projects <- subset(projects, file_source == "tcga")
 ```
 
+Specifically, we target the **Breast Invasive Carcinoma (BRCA)** project. This massive dataset allows us to capture the "global" transcriptomic landscape of breast cancer before zooming in with single-cell techniques later.
+
 ```{r}
 # pecific project
 brca_info <- subset(tcga_projects, 
@@ -141,6 +167,8 @@ brca_info <- subset(tcga_projects,
 rse_gene_brca <- create_rse(brca_info)
 
 ```
+
+Before analyzing gene expression, it is crucial to understand the clinical composition of our cohort. We extract metadata to assess the distribution of sample types (Primary Tumor vs. Normal), tumor stages, and patient demographics. This step ensures we have sufficient statistical power for differential analysis.
 
 ## 2.1. Metadata Exploration and Visualization
 
@@ -168,6 +196,8 @@ bp <- barplot(sample_types,
 
 text(x = bp, y = sample_types, label = sample_types, pos = 3, cex = 1, col = "black")
 ```
+
+The bar plot confirms a **strong imbalance** between ***Primary Tumor*** samples (\~1100) and ***Solid Tissue Normal*** samples (\~100). While this imbalance is expected in cancer datasets, the normal group is sufficiently large to serve as a robust statistical baseline (reference) for identifying dysregulated genes.
 
 ```{r}
 ## Tumor Stages
@@ -212,9 +242,29 @@ hist(age_in_years,
      breaks=20)
 ```
 
-Of these metadata, we will use only the sample type for differential expression analysis (as it is one that should yield more DEGs).
+**Tumor Staging**: The bar plot reveals that the majority of our samples are classified as ***Stage IIA*** and ***Stage IIB***. This indicates that our dataset is dominated by early-to-mid-stage localized tumors, rather than advanced metastatic cases (Stage IV). This is ideal for our goal of identifying drivers of primary tumor growth rather than late-stage metastasis markers.
+
+**Histological Subtypes**: The plot shows an overwhelming dominance of the code ***8500/3***. In the International Classification of Diseases for Oncology (ICD-O), this code corresponds to **Infiltrating Ductal Carcinoma**, which is the most common form of breast cancer (starting in the milk ducts and invading surrounding tissue). This confirms that our findings will be applicable to the most prevalent type of breast cancer
+
+**Vital Status Analysis**: The cohort shows a survival rate of approximately ***83.9% (Alive)*** versus 16.1% (Dead). While we are focusing on transcriptomic drivers of the disease state (Tumor vs. Normal) rather than survival outcomes, this high survival rate reflects the generally *better prognosis* of breast cancer compared to other malignancies like lung or pancreatic cancer
+
+**Age at Diagnosis**: The histogram displays a classic normal distribution **peaking between 50 and 60 years** of age. This aligns perfectly with established epidemiology, where breast cancer risk increases significantly after menopause. The wide range (from \~30 to 90 years) suggests our differential expression analysis will be robust across different age groups, capturing "core" cancer signals rather than age-specific artifacts.
+
+------------------------------------------------------------------------
+
+Having confirmed that our dataset represents a standard cohort of Infiltrating Ductal Carcinoma with a typical age distribution, we can confidently proceed to Differential Expression Analysis. We will focus specifically on the **difference between Primary Tumor and Solid Tissue Normal samples**, as this comparison yields the strongest biological signal regarding tumor initiation, and thus more DEGs
 
 # 3 DEGs Analysis
+
+## 3.1 Preprocessing
+
+Raw sequencing data contains noise and technical biases. To isolate the biological signal, we perform two critical preprocessing steps:
+
+-   **Filtering**: We remove samples that are not relevant (e.g., Metastatic) and genes with low expression counts, which would otherwise inflate the False Discovery Rate.
+
+-   **Normalization**: We apply the TMM (Trimmed Mean of M-values) method to account for differences in library size (sequencing depth) between samples.
+
+    ### Filtering
 
 ```{r}
 # filter and compare
@@ -246,38 +296,28 @@ dge <- dge[keep, , keep.lib.sizes=FALSE]
 table(keep)
 ```
 
+### Multidimensionality Scaling (MDS)
+
+Before running the statistical test, we visualize the samples in a 2D space using **MDS**. This is a dimensionality reduction technique similar to PCA. We expect **distinct separation between healthy and tumor samples**; if they overlap significantly, the differential expression analysis may be compromised.
+
 ```{r}
 dge <- calcNormFactors(dge)
 ```
 
-```{r}
-# OPTIONAAAAAL KINDA
-# run this just one time, it takes 10 minutes or something like that
-
-colors <- c("blue", "red")[as.numeric(group_factor)]
-plotMDS(dge, col=colors, pch=19, main="MDS Plot: Tumor vs Normal")
-legend("topleft", legend=levels(group_factor), fill=c("blue", "red"))
-```
-
-Blue (Normal): Tightly clustered, meaning healthy tissue is consistent.
-
-Red (Tumor): Distinct from normal, but more spread out (heterogeneous), which is exactly what we expect in cancer (different patients have different mutations).
-
-Since the plot confirms your groups are biologically distinct, we can confidently proceed with the statistical testing.
+## 3.2 Differentially Expressed Genes (DEG)
 
 ```{r caching_deg}
 obj_path <- "breast_deg.rds"
+## Design Matrix 
+# the intercept is the regular tissue, the coefficient is the tumor
+design <- model.matrix(~ group_factor)
+colnames(design) <- levels(group_factor)
 
 if (file.exists(obj_path)) {
   print("DEG file found! Loading object...")
   dge <- readRDS(obj_path)
 } else {
   print("No DEG file found. Running DEG (this might take a moment)...")
-  ## Design Matrix 
-  # the intercept is the regular tissue, the coefficient is the tumor
-  design <- model.matrix(~ group_factor)
-  colnames(design) <- levels(group_factor)
-
   ## Estimate Dispersion
   # calculates how much gene expression varies between biological replicates.
   dge <- estimateDisp(dge, design)
@@ -286,6 +326,38 @@ if (file.exists(obj_path)) {
   print("DEG computed and object saved.")
 }
 ```
+
+```{r caching_mds}
+mds_path <- "mds_coordinates.rds"
+
+if (file.exists(mds_path)) {
+  print("MDS coordinates found! Loading...")
+  mds_data <- readRDS(mds_path)
+} else {
+  print("Calculating MDS coordinates (this may take 10 minutes)...")
+  mds_data <- plotMDS(dge, plot = FALSE) 
+  saveRDS(mds_data, file = mds_path)
+  print("MDS coordinates calculated and saved.")
+}
+```
+
+```{r plot-mds, cache=TRUE}
+colors <- c("blue", "red")[as.numeric(group_factor)]
+plot(mds_data$x, mds_data$y, col=colors, pch=19, 
+     main="MDS Plot: Tumor vs Normal",
+     xlab="Leading logFC dim 1", ylab="Leading logFC dim 2")
+legend("topleft", legend=levels(group_factor), fill=c("blue", "red"))
+```
+
+-   **Blue** (Normal): Tightly clustered, meaning healthy tissue is consistent.
+
+-   **Red** (Tumor): Distinct from normal, but more spread out (heterogeneous), which is exactly what we expect in cancer (different patients have different mutations).
+
+Since the plot confirms our groups are **biologically distinct,** we can confidently proceed with the statistical testing.
+
+### Generalized Linear Model (GLM)
+
+We fit a **Generalized Linear Model (GLM)** to the data. This model estimates the dispersion (biological variance) for each gene. By comparing the "Primary Tumor" coefficient against the "Normal" intercept, we identify genes that significantly deviate from the healthy baseline.
 
 ```{r}
 fit <- glmFit(dge, design)
@@ -302,6 +374,8 @@ results_edger <- topTags(lrt, n = Inf)$table
 # Peek at the top results
 head(results_edger)
 ```
+
+### Volcano Plot
 
 ```{r}
 # Define significance columns for plotting
@@ -342,7 +416,7 @@ By investigating the functions of these Ensembl IDs, we identified three main bi
 | ***Invasive Potential & ECM*** | *Factors responsible for the "invasion machinery" that degrades protein barriers and remodels the breast tissue structure.* | **5** | MMP11, COL10A1, INHBA, COL11A1, PLPP4 |
 | ***Stability, Identity & Signaling*** | *Regulators involved in maintaining tumor survival, changing cell identity, and managing stress or epigenetic modifications.* | **7** | LINC01614, PCLAF, ASF1B, UHRF1, HSD17B6, MACROH2A1, ENSG00000267512 (NA) |
 
-### Conclusion
+## Conclusion
 
 The data reveals that the tumor has a very clear and aggressive strategy for growth and expansion. **76% of these genes (38/50)**, such as *CDK1, CCNB1,* and *PLK1*, are directly involved in **Cell Cycle and Proliferation,** they act like a ***high-speed engine for the cancer***. It is as if the molecular brakes of these cells have completely failed, leading to a frantic and uncontrolled race to divide.
 
@@ -350,9 +424,11 @@ Beyond just growing in size, the tumor is also actively ***remodeling its enviro
 
 To ensure this progression is not stopped, the tumor also activates ***survival signals*** like **SPP1**, which acts as a ***protective shield*** that helps the cancer cells resist medical treatments and thrive even under stress. In short, our bulk analysis shows a tumor that is not just growing rapidly but is also highly equipped to escape its origin and colonize new parts of the body.
 
+**In summary, the tumor replaces healthy tissue stability with aggressive transcriptional reprogramming: it frantically accelerates the cell cycle (CDK1/CCNB1), dismantles protein barriers to invade the surrounding environment (MMP9/COL10A1), and activates survival signals (SPP1) to resist therapies and colonize new organs.**
+
 # 4. Protein-Protein Interaction (PPI) Network Analysis.
 
-Analysing the top 50 genes we will study whether these proteins isolated collaborate each other in specific proteic structures.
+Analysing the top 50 genes we will study whether these **proteins isolated collaborate** each other in specific proteic structures.
 
 ```{r}
 # export data in csv
@@ -393,13 +469,12 @@ if os.path.exists(csv_path):
     print("File found! Loading top genes CSV...")
     top_genes_df = pd.read_csv(csv_path)
 else:
-    # Se il file non esiste, esegui il codice per generarlo
     print("File not found. Use local file...")
 ```
 
 ## 4.1 Download the Human Interactome
 
-To apply the PPI, we will use the "Human Integrated Protein Interaction rEference" (HIPPIE), a public dataset of know protein interactions.
+To apply the PPI, we will use the "**Human Integrated Protein Interaction rEference**" (HIPPIE), a public dataset of know protein interactions.
 
 ```{python}
 hippie=pd.read_csv("HIPPIE-current.mitab.txt",sep='\t')
@@ -414,7 +489,7 @@ hippie
 
 ## 4.2 Build the edge list for the PPI Network
 
-We make sure that the dataset will include only High confidence interactions (confidence value \> 0.65), so the network will be based only on reliable experimental evidences.
+We make sure that the dataset will include only **High confidence interactions** (confidence value \> 0.65), so the network will be based only on ***reliable*** experimental evidences.
 
 ```{python}
 # Modify names in the columns to obtain only the name of the protein
@@ -426,7 +501,7 @@ edges['ID_Interactor_B']=edges['ID_Interactor_B'].apply(lambda x: x.replace('ent
 
 ## 4.3 Check if all the edge genes are still updated in NCBI
 
-We filter the edges with the "NCBI Homo sapiens gene information file", used to standardize and annotate human gene data, to make sure that the protein inteaction in the network that we will create are based on current human genes.
+We filter the edges with the "**NCBI Homo sapiens gene information file**", used to standardize and annotate human gene data, to make sure that the protein interaction in the network that we will create are ***based on current human genes.***
 
 ```{python}
 #Download current gene list from NCBI
@@ -456,35 +531,34 @@ print(HippieNet.number_of_edges()) # interactions
 print(HippieNet.number_of_nodes()) # proteins
 ```
 
-In the filtered network there are over 13600 proteins and 104000 interactions between them, meaning that this system is highly connected, indicating that is very improbable that a protein is isolated.
+In the filtered network there are over **13600 proteins and 104000 interactions** between them, meaning that this system is **highly connected**, indicating that is very improbable that a protein is isolated.
 
 ## 4.5 Plot of the degree distribution
 
-```{python}
+```{python, fig.width=10, fig.height=6, out.width="100%"}
 import graphlot as gpl
 gpl.plot_degree_distribution(HippieNet)
 ```
 
 There are a lot of nodes with just one connection, while as expected, very few hub nodes with maximum 687 connections.
 
-## 4.6 Simplyfy the Network
+## 4.6 Simplify the Network
 
-We remove self loops and multiple edges to simplify the network, to make sure that our random walk algorithm move always between distinct genes.
+We **remove self loops and multiple edges** to simplify the network, to make sure that our random walk algorithm move always between distinct genes.
 
 ```{python}
 HippieNet.remove_edges_from(nx.selfloop_edges(HippieNet))
 print(HippieNet.number_of_edges())
 ```
 
-As result we removed over 2000 connections that could decrease the efficiency of our algorithm.
+As result we **removed over 2000 connections** that could decrease the efficiency of our algorithm.
 
 ```{python}
 # List all the connected components
-
 print(f'There are {len(list(nx.connected_components(HippieNet)))} disconnected components')
 ```
 
-The 13000 proteins in our network are distributed in 126 islands, with one being a big continent, while the others being very small islands.
+The 13000 proteins in our network are distributed in **126 islands**, with one being a big continent, while the others being very small islands.
 
 ```{python}
 # Keep the largest connected components (lcc)
@@ -494,7 +568,7 @@ lcc_HippieNet = HippieNet.subgraph(lcc_nodes).copy()
 print(f'The largest connected component has {lcc_HippieNet.number_of_nodes()} nodes and {lcc_HippieNet.number_of_edges()} edges')
 ```
 
-To make sure that our top genes could be used in the random walk algorithm, we need to convert them in a way that can be identified by the network. In this case we use the symbols of the genes to map the entrez (the Gene ID), that is used by the NCBI as identifier for specific genes.
+To make sure that our top genes could be used in the random walk algorithm, we need to convert them in a way that can be identified by the network. In this case we use the **symbols of the genes to map the entrez (the Gene ID)**, that is used by the NCBI as identifier for specific genes.
 
 ```{python}
 import genopyc as gp
@@ -516,7 +590,7 @@ top_genes = top_genes_df["Gene_ID"].to_list()
 
 ## 4.7 Run the Random-Walking algorithm
 
-This algorithm take the largest connected components, the interested genes, and find the hidden connections that the DEG may have miss, by using the genes as starting point.
+This algorithm take the **largest connected components**, the interested genes, and ***find the hidden connections that the DEG may have miss, by using the genes as starting point***.
 
 ```{python}
 from random_walker import random_walker
@@ -527,7 +601,7 @@ scores,meta = random_walker(lcc_HippieNet, top_genes, steps_per_walk=1000, seed=
 
 ## 4.8 Create enriched disease submodule
 
-We took only 30 nodes because we want to focus more on the most influential proteins connected to the tumor and to increase the visual interpretability of the map.
+We took only **30 nodes** because we want to focus more on **the most influential proteins** connected to the tumor and to increase the visual interpretability of the map.
 
 ```{python}
 print("Missing starts:", meta["missing_starts"])
@@ -546,7 +620,7 @@ print('Enriched Disease Module number of edges:', enriched_module.number_of_edge
       '\nEnriched Disease Module number of nodes:',enriched_module.number_of_nodes())
 ```
 
-Of 30 nodes, there are only 17 edges, meaning that the interactions between nodes it's pretty clear, without being a messy web of connetions.
+Of 30 nodes, there are only **17 edges**, meaning that the interactions between nodes it's pretty clear, without being a messy web of connections.
 
 ## 4.9 Visualize the submodule
 
@@ -566,9 +640,15 @@ for node in enriched_module.nodes(data=True): # Iterate over the nodes
 gpl.visualize_network(enriched_module,node_color_attribute='enriched',node_annotation='gene_symbol', legend='enriched')
 ```
 
-We can notice that SUMO2 is identified by the network as an enriched node, meaning that even when it wasn't identified by DEGs, it links together four different genes (UHRF1, MACROH2A1, NACC1, KIF4A). The other single seeds are the genes already active in the tumor, while the cluster in the center is what make the cancer cells devide rapidly.
+We can notice that **SUMO2** is identified by the network as an ***enriched node***, meaning that even when it wasn't identified by DEGs, it links together **four different genes (UHRF1, MACROH2A1, NACC1, KIF4A)**. The other single seeds are the genes already active in the tumor, while the cluster in the center is what make the cancer cells divide rapidly.
+
+## Conclusion
+
+**The interaction between these genes and SUMO2 forms a critical functional module that coordinates chromatin remodeling and mitotic spindle dynamics, enabling the tumor to maintain genomic stability while sustaining the high-speed replication and division rates required for its aggressive growth.**
 
 # 5. Single-Cell Analysis: Explore and Select Data
+
+To explore the mammary gland at single-cell resolution, we utilize the "bach-mammary-2017" dataset, which contains transcriptomic profiles of thousands of individual cells from the mouse mammary gland across different developmental stages.
 
 ```{r}
 unlink("~/Library/Caches/gypsum", recursive = TRUE)
@@ -621,7 +701,7 @@ head(breast.seurat.obj[["RNA"]][[]], 50)
 **Cells metadata**
 
 ```{r}
-breast.seurat.obj@meta.data
+head(breast.seurat.obj@meta.data)
 ```
 
 ## 5.2 Quality Control
@@ -676,7 +756,6 @@ if (length(mt_ids) > 0) {
 ```
 
 ```{r}
-# Visualizzazione delle metriche QC
 VlnPlot(breast.seurat.obj, 
         alpha = 0.05,
         features = c("nFeature_RNA", "nCount_RNA", "percent.mt"), 
@@ -702,7 +781,7 @@ FeatureScatter(breast.seurat.obj, feature1 = "nCount_RNA", feature2 = "nFeature_
   geom_smooth(method = "lm")
 ```
 
-Looking at the FeatureScatter plot, we can see a really strong correlation, about 94%, between gene diversity and sequencing depth. This is great news for our study. Basically, it tells us that as we sequence more, we are actually discovering a proportional amount of new, unique genes. This means the RNA we captured is a very "honest" reflection of what’s going on biologically inside each cell. We don't see many outliers in the danger zones: no bottom-right outliers, high transcript counts but low gene diversity, or top-left outliers, many genes detected with very few counts per gene.
+Looking at the `FeatureScatter` plot, we can see a really strong correlation, about 94%, between gene diversity and sequencing depth. This is great news for our study. Basically, it tells us that as we sequence more, we are actually discovering a proportional amount of new, unique genes. This means the RNA we captured is a very "honest" reflection of what’s going on biologically inside each cell. We don't see many outliers in the danger zones: no bottom-right outliers, high transcript counts but low gene diversity, or top-left outliers, many genes detected with very few counts per gene.
 
 ### Quality Scores Filtering
 
@@ -795,9 +874,9 @@ We've implemented a caching system to optimize the workflow.
 
 ## 5.4 Identify Highly Variable Genes (HVGs)
 
-We identify Highly Variable Features (HVGs) to focus our downstream analysis on genes that drive biological differences between cell populations.
+We identify **Highly Variable Features (HVGs)** to focus our downstream analysis on genes that drive biological differences between cell populations.
 
-By selecting the top 2000 genes with the highest variance-to-mean ratio (VST method), we reduce computational noise and highlight markers that are likely to define specific mammary cell types.
+By selecting the top **2000 genes with the highest variance-to-mean** ratio (VST method), we reduce computational noise and highlight markers that are likely to define specific mammary cell types.
 
 ```{r}
 # find the top 2000 variable genes
@@ -898,7 +977,7 @@ selection <- 9
 hvgs_neighbors <- FindNeighbors(hvgs, dims = 1:selection)
 
 hvgs_neighbors <- FindClusters(hvgs_neighbors, resolution = c(0.01,0.1,0.3, 0.5, 0.7, 1))
-hvgs_neighbors@meta.data
+head(hvgs_neighbors@meta.data)
 ```
 
 ```{r}
@@ -930,7 +1009,7 @@ DimPlot(hvgs_umap, reduction = "umap", group.by = "RNA_snn_res.0.1", label = TRU
        subtitle = "9 Clusters identified")
 ```
 
-The UMAP projection shows 9 well-distinct 'islands', indicating that the combination of Quality Control, normalization, and the selected resolution (0.1) successfully isolated the biological signal from technical noise. The clear separation between clusters suggests that each group represents a unique cellular identity or functional state within the mammary tissue.
+The UMAP projection shows **9 well-distinct 'islands'**, indicating that the combination of Quality Control, normalization, and the selected resolution (0.1) successfully isolated the biological signal from technical noise. The clear separation between clusters suggests that each group represents a unique cellular identity or functional state within the mammary tissue.
 
 ## 5.6 Markers Identification
 
@@ -963,7 +1042,7 @@ breast.markers$Symbol <- hvgs_umap[["RNA"]][[]]$Symbol[match(breast.markers$gene
 breast.markers |>
     group_by(cluster) |>
     slice_max(n = 2, order_by = avg_log2FC) |>
-    select(cluster, Symbol, avg_log2FC, p_val_adj)
+    dplyr::select(cluster, Symbol, avg_log2FC, p_val_adj)
 ```
 
 |  |  |  |  |
@@ -1016,6 +1095,30 @@ FeaturePlot(hvgs_viz,
             cols = c("lightgrey", "red"))
 ```
 
-The spatial distribution of the top 10 markers across the UMAP space provides definitive evidence of the robustness of our clustering. As shown in the multi-panel **FeaturePlot**, each selected marker precisely "illuminates" a specific cluster with minimal background noise or overlap.
+The spatial distribution of the top 10 markers across the UMAP space provides definitive evidence of the **robustness of our clustering**. As shown in the multi-panel **FeaturePlot**, each selected marker precisely "illuminates" a specific cluster with minimal background noise or overlap.
 
 Ultimately, the perfect alignment between the statistical markers and the visual clusters demonstrates that our analysis has successfully transformed raw transcriptomic data into a high-fidelity map of the mammary ecosystem, providing a reliable foundation for any further functional or pathological investigation.
+
+### Conclusion
+
+**The mammary gland is a complex multicellular ecosystem organized into two primary compartments that our single-cell analysis mapped with high precision. The epithelial compartment is defined by specialized populations such as basal/myoepithelial cells (*Krt5/Gjb6*), responsible for ductal contraction, and secretory luminal cells (*Ltf/Clic6*), dedicated to milk production.**
+
+**Supporting this structure, the stromal microenvironment provides metabolic and structural aid through adipocytes (*Lep*), fibroblasts (*Osr2*), and vascular endothelium (*Selp*), while an active immune component (*Slamf7/Ido1*) ensures tissue surveillance. The clear separation of these markers in the UMAP space confirms the robustness of our analysis, providing a high-fidelity map of the entire mammary landscape.**
+
+## 6. Conclusions
+
+This project has provided a multi-scale map of the mammary gland, moving from the macro-pathological shifts of the tumor ecosystem to the high-resolution landscape of individual cell types. By synthesizing our findings, we can draw three major conclusions:
+
+#### I. The Transcriptomic Signature of Malignancy
+
+Our bulk analysis of the **TCGA-BRCA** cohort identified a clear "oncogenic engine." The primary tumor is characterized by a massive redirection of transcriptional resources toward **cell cycle progression (76% of top DEGs)** and **extracellular matrix remodeling**. The transition from normal tissue to a tumor is not just a change in growth rate, but a fundamental shift in cellular identity, where the "molecular brakes" are replaced by an invasive machinery (*MMP9*, *COL10A1*) and survival shields (*SPP1*).
+
+#### II. Network Synergies and the Role of SUMO2
+
+Through PPI network analysis, we discovered that these oncogenic drivers do not act in isolation. The identification of **SUMO2** as a central enriched hub, linking *UHRF1*, *MACROH2A1*, and *KIF4A*, reveals a specific functional module. This module acts as a "logistical coordinator," managing the extreme replicative stress of the tumor and ensuring genomic stability during frantic division. This highlights that tumor progression relies on highly connected protein "teams" rather than single rogue genes.
+
+#### III. The Healthy Blueprint and Future Directions
+
+Finally, our single-cell deconstruction of the **Bach mammary dataset** provides the necessary context for these findings. By mapping 9 distinct populations, from contractile **basal cells** (*Krt5*) to **secretory luminal cells** (*Ltf*) and the supportive **stromal niche**, we have established the "healthy baseline."
+
+Understanding how the tumor corrupts these specific populations is the next frontier. For instance, the **progenitor populations** identified in Cluster 4 may be the origin of the hyper-proliferative signals seen in our bulk analysis. Ultimately, this project demonstrates that while bulk signatures identify *what* is going wrong in breast cancer, single-cell resolution identifies *where* and in *which* specific cellular actors these changes take place. This integrated high-fidelity map provides a robust foundation for identifying targeted therapies that could one day dismantle the tumor's "engine" while sparing the healthy mammary ecosystem.
