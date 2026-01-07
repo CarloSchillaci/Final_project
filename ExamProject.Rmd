@@ -397,7 +397,9 @@ else:
     print("File not found. Use local file...")
 ```
 
-#4.1 Download the Human Interactome
+## 4.1 Download the Human Interactome
+
+To apply the PPI, we will use the "Human Integrated Protein Interaction rEference" (HIPPIE), a public dataset of know protein interactions.
 
 ```{python}
 hippie=pd.read_csv("HIPPIE-current.mitab.txt",sep='\t')
@@ -410,7 +412,9 @@ hippie.columns=[x.replace(" ", "_") for x in hippie.columns]
 hippie
 ```
 
-#4.2 Build the edge list for the PPI Network
+## 4.2 Build the edge list for the PPI Network
+
+We make sure that the dataset will include only High confidence interactions (confidence value \> 0.65), so the network will be based only on reliable experimental evidences.
 
 ```{python}
 # Modify names in the columns to obtain only the name of the protein
@@ -420,7 +424,9 @@ edges['ID_Interactor_A']=edges['ID_Interactor_A'].apply(lambda x: x.replace('ent
 edges['ID_Interactor_B']=edges['ID_Interactor_B'].apply(lambda x: x.replace('entrez gene:',''))
 ```
 
-#4.3 Check if all the edge genes are still updated in NCBI
+## 4.3 Check if all the edge genes are still updated in NCBI
+
+We filter the edges with the "NCBI Homo sapiens gene information file", used to standardize and annotate human gene data, to make sure that the protein inteaction in the network that we will create are based on current human genes.
 
 ```{python}
 #Download current gene list from NCBI
@@ -439,7 +445,7 @@ edges = edges[(edges.ID_Interactor_A.isin(genes.GeneID.tolist()))&(edges.ID_Inte
 edges.head()
 ```
 
-#4.4 Build the PPI Network
+## 4.4 Build the PPI Network
 
 ```{python}
 import networkx as nx
@@ -450,25 +456,35 @@ print(HippieNet.number_of_edges()) # interactions
 print(HippieNet.number_of_nodes()) # proteins
 ```
 
-# 4.5 Plot of the degree distribution
+In the filtered network there are over 13600 proteins and 104000 interactions between them, meaning that this system is highly connected, indicating that is very improbable that a protein is isolated.
+
+## 4.5 Plot of the degree distribution
 
 ```{python}
 import graphlot as gpl
 gpl.plot_degree_distribution(HippieNet)
 ```
 
-# 4.6 Simplyfy the Network
+There are a lot of nodes with just one connection, while as expected, very few hub nodes with maximum 687 connections.
+
+## 4.6 Simplyfy the Network
+
+We remove self loops and multiple edges to simplify the network, to make sure that our random walk algorithm move always between distinct genes.
 
 ```{python}
 HippieNet.remove_edges_from(nx.selfloop_edges(HippieNet))
 print(HippieNet.number_of_edges())
 ```
 
+As result we removed over 2000 connections that could decrease the efficiency of our algorithm.
+
 ```{python}
 # List all the connected components
 
 print(f'There are {len(list(nx.connected_components(HippieNet)))} disconnected components')
 ```
+
+The 13000 proteins in our network are distributed in 126 islands, with one being a big continent, while the others being very small islands.
 
 ```{python}
 # Keep the largest connected components (lcc)
@@ -477,6 +493,8 @@ lcc_nodes = max(nx.connected_components(HippieNet), key=len)
 lcc_HippieNet = HippieNet.subgraph(lcc_nodes).copy()
 print(f'The largest connected component has {lcc_HippieNet.number_of_nodes()} nodes and {lcc_HippieNet.number_of_edges()} edges')
 ```
+
+To make sure that our top genes could be used in the random walk algorithm, we need to convert them in a way that can be identified by the network. In this case we use the symbols of the genes to map the entrez (the Gene ID), that is used by the NCBI as identifier for specific genes.
 
 ```{python}
 import genopyc as gp
@@ -496,7 +514,9 @@ top_genes_df = top_genes_df.dropna(subset=["Symbol"])
 top_genes = top_genes_df["Gene_ID"].to_list()
 ```
 
-#4.7 Run the Random-Walking algorithm
+## 4.7 Run the Random-Walking algorithm
+
+This algorithm take the largest connected components, the interested genes, and find the hidden connections that the DEG may have miss, by using the genes as starting point.
 
 ```{python}
 from random_walker import random_walker
@@ -505,7 +525,9 @@ scores,meta = random_walker(lcc_HippieNet, top_genes, steps_per_walk=1000, seed=
 
 ```
 
-#4.8 Create enriched disease submodule
+## 4.8 Create enriched disease submodule
+
+We took only 30 nodes because we want to focus more on the most influential proteins connected to the tumor and to increase the visual interpretability of the map.
 
 ```{python}
 print("Missing starts:", meta["missing_starts"])
@@ -524,7 +546,9 @@ print('Enriched Disease Module number of edges:', enriched_module.number_of_edge
       '\nEnriched Disease Module number of nodes:',enriched_module.number_of_nodes())
 ```
 
-#4.9 Visualize the submodule
+Of 30 nodes, there are only 17 edges, meaning that the interactions between nodes it's pretty clear, without being a messy web of connetions.
+
+## 4.9 Visualize the submodule
 
 ```{python}
 # First we will add an attribute to distinguish between seed genes and enriched genes
@@ -541,6 +565,8 @@ for node in enriched_module.nodes(data=True): # Iterate over the nodes
 ```{python}
 gpl.visualize_network(enriched_module,node_color_attribute='enriched',node_annotation='gene_symbol', legend='enriched')
 ```
+
+We can notice that SUMO2 is identified by the network as an enriched node, meaning that even when it wasn't identified by DEGs, it links together four different genes (UHRF1, MACROH2A1, NACC1, KIF4A). The other single seeds are the genes already active in the tumor, while the cluster in the center is what make the cancer cells devide rapidly.
 
 # 5. Single-Cell Analysis: Explore and Select Data
 
